@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
 import { parseStl } from '../../src/core/stl';
 
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
@@ -142,7 +143,7 @@ test('invalid content marks the result stale and disables downloads', async ({ p
   await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'stale');
   await expect(page.locator('#dl-city')).toBeDisabled();
-  await expect(page.locator('#dl-note')).toContainText('Fix the message');
+  await expect(page.locator('#dl-note')).toContainText('Fix the highlighted input');
   await page.fill('#text', 'back again');
   await expect(page.locator('#scan-text')).toHaveText('back again');
   await expect(page.locator('#dl-city')).toBeEnabled();
@@ -197,21 +198,33 @@ test('Fix it shows progress and can be cancelled without changing anything', asy
   await expect(page.locator('[data-cancel]')).toHaveCount(0);
 });
 
-test('Test with your phone shows a flat black-and-white top view', async ({ page }) => {
+test('Test with your phone shows the lit 3D model from straight above, upright and fixed', async ({ page }) => {
   await page.click('[data-phone-test]');
   await expect(page.locator('#phone-test')).toBeVisible();
   await expect(page.locator('#phone-test-close')).toBeFocused();
-  // The canvas holds the same black-and-white render the scan check decodes.
   const drawn = await page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>('#phone-canvas')!;
-    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-    let dark = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i] < 50) dark++;
-    return { size: c.width, darkShare: dark / (px.length / 4) };
+    const n = c.width;
+    const px = c.getContext('2d')!.getImageData(0, 0, n, n).data;
+    const lum = (x: number, y: number) => px[(Math.floor(y * n) * n + Math.floor(x * n)) * 4];
+    // Lit and shaded: many grey levels, not the flat two-colour code.
+    const levels = new Set<number>();
+    for (let i = 0; i < px.length; i += 4) levels.add(px[i] >> 3);
+    // Centre of each finder square (dark base) at its expected place, seen from straight
+    // above with the code upright: top-left, top-right and bottom-left, none bottom-right.
+    const finder = (fx: number, fy: number) => lum(fx, fy) < 60;
+    return {
+      size: n,
+      levels: levels.size,
+      corners: [finder(0.25, 0.25), finder(0.75, 0.25), finder(0.25, 0.75)],
+    };
   });
   expect(drawn.size).toBeGreaterThan(300);
-  expect(drawn.darkShare).toBeGreaterThan(0.1);
-  expect(drawn.darkShare).toBeLessThan(0.7);
+  expect(drawn.levels).toBeGreaterThan(12);
+  expect(drawn.corners).toEqual([true, true, true]);
+  // A still picture: no orbit controls on it, so the angle cannot be changed.
+  expect(await page.locator('#phone-test canvas').count()).toBe(1);
+  expect(await page.locator('#phone-test').evaluate((el) => el.contains(document.querySelector('#viewport canvas')))).toBe(false);
   await page.keyboard.press('Escape');
   await expect(page.locator('#phone-test')).toBeHidden();
 });
@@ -235,4 +248,140 @@ test('content size is shown live and long links get a shorten hint', async ({ pa
   await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'warn');
   await expect(page.locator('#content-size')).toContainText('Tracking parameters');
   await expect(page.locator('#content-size')).toContainText('A shorter link');
+});
+
+test('the result is always visible on desktop: verdict and download without opening anything', async ({ page }) => {
+  await page.reload();
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
+  await expect(page.locator('#result')).toBeVisible();
+  await expect(page.locator('#scan .verdict')).toBeVisible();
+  await expect(page.locator('#dl-city')).toBeVisible();
+  await expect(page.locator('#result-primary')).toBeHidden(); // the compact bar is for phones only
+});
+
+test('invalid input is marked on its field and explained in the result', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  // A fresh, empty Wi-Fi form is not an error yet.
+  await expect(page.locator('#message')).toContainText('Enter the network name and password');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'info');
+  await expect(page.locator('#wifi-ssid')).not.toHaveAttribute('aria-invalid', /.*/);
+  await expect(page.locator('#result')).toHaveAttribute('data-reason', 'incomplete');
+  await expect(page.locator('#dl-note')).toHaveText('Downloads unlock once the Wi-Fi details are filled in.');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  // Once the user has typed, a missing name is flagged on its field.
+  await page.fill('#wifi-pass', 'espresso');
+  await expect(page.locator('#message')).toContainText('Enter the network name');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#wifi-ssid')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#result')).toHaveAttribute('data-reason', 'invalid');
+  await page.fill('#wifi-ssid', 'Cafe Luna');
+  await page.fill('#wifi-pass', 'espresso');
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe Luna” (WPA)');
+  await expect(page.locator('#wifi-ssid')).not.toHaveAttribute('aria-invalid', /.*/);
+});
+
+test.describe('phone layout', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('a compact result bar sticks to the bottom with one primary action and details', async ({ page }) => {
+    const bar = page.locator('#result');
+    await expect(bar).toHaveCSS('position', 'sticky');
+    await expect(page.locator('#scan .verdict')).toBeInViewport();
+    await expect(page.locator('#result-detail')).toBeHidden();
+
+    await page.fill('#seed', 'w9ajsn');
+    await page.locator('#p-maxHeight').fill('40');
+    await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+    await expect(page.locator('#result-primary')).toHaveText(/Fix it/);
+    await expect(page.locator('[data-fix-layouts]')).toBeHidden();
+
+    await page.click('#result-toggle');
+    await expect(page.locator('#result-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('[data-fix-layouts]')).toBeVisible();
+    await expect(page.locator('#dl-city')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#result-detail')).toBeHidden();
+    await expect(page.locator('#result-toggle')).toBeFocused();
+  });
+
+  test('the phone test covers the whole screen, above the result bar', async ({ page }) => {
+    await page.click('#result-toggle');
+    await page.click('[data-phone-test]');
+    const box = await page.locator('#phone-test').boundingBox();
+    expect(box).toEqual({ x: 0, y: 0, width: 375, height: 812 });
+    await expect(page.locator('#phone-canvas')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#phone-test-close')).toBeInViewport({ ratio: 1 });
+    // Nothing (e.g. the sticky result bar) is drawn on top of the Done button.
+    const hit = await page.evaluate(() => {
+      const r = document.getElementById('phone-test-close')!.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id;
+    });
+    expect(hit).toBe('phone-test-close');
+  });
+});
+
+test('sliders are named for screen readers and announce their value with the unit', async ({ page }) => {
+  const max = page.getByRole('slider', { name: 'Max building height' });
+  await expect(max).toHaveAttribute('aria-valuetext', '8.96 mm');
+  await expect(page.getByRole('slider', { name: 'Downtown effect' })).toHaveAccessibleDescription('taller in the centre, lower at the edges');
+  await max.fill('20');
+  await expect(max).toHaveAttribute('aria-valuetext', '20 mm');
+  expect(await page.locator('.slider output[aria-hidden="true"]').count()).toBe(10);
+});
+
+test('out-of-range width or bed size is flagged instead of silently ignored', async ({ page }) => {
+  await page.fill('#max-print', '5');
+  await expect(page.locator('#message')).toHaveText('Printer bed size must be between 20 and 1000 mm.');
+  await expect(page.locator('#max-print')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  await page.fill('#width', '5000');
+  await page.fill('#max-print', '300');
+  await expect(page.locator('#message')).toHaveText('Model width must be between 10 and 3000 mm.');
+  await expect(page.locator('#width')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#max-print')).not.toHaveAttribute('aria-invalid', /.*/);
+  await page.click('[data-width="200"]');
+  await expect(page.locator('#width')).not.toHaveAttribute('aria-invalid', /.*/);
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await expect(page.locator('#stats-key')).toContainText('200.0 × 200.0 mm');
+});
+
+test('a Wi-Fi code that is too big marks the visible password field, not the hidden textarea', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  await page.fill('#wifi-ssid', 'Cafe');
+  await page.fill('#wifi-pass', 'p'.repeat(3000));
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#text')).not.toHaveAttribute('aria-invalid', /.*/);
+});
+
+test('an uploaded Wi-Fi QR fills only the Wi-Fi fields, never the Link / text box', async ({ page }) => {
+  const png = await QRCode.toBuffer(String.raw`WIFI:T:WPA;S:Guest\;Net;P:TopSecret!42;;`, { width: 400, margin: 4 });
+  await page.setInputFiles('#file', { name: 'wifi.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Guest;Net” (WPA)');
+  await expect(page.locator('#wifi-ssid')).toHaveValue('Guest;Net');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('type', 'password');
+  await page.getByText('Link / text', { exact: true }).click();
+  await expect(page.locator('#text')).not.toHaveValue(/TopSecret/);
+});
+
+test('the phone test dialog is modal: Tab stays inside, the page behind is inert', async ({ page }) => {
+  await page.click('[data-phone-test]');
+  await expect(page.locator('#phone-test')).toHaveAttribute('aria-modal', 'true');
+  await expect(page.locator('#phone-test-close')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#phone-test-close')).toBeFocused();
+  expect(await page.locator('.panel').evaluate((el) => (el as HTMLElement).inert)).toBe(true);
+  await page.keyboard.press('Escape');
+  expect(await page.locator('.panel').evaluate((el) => (el as HTMLElement).inert)).toBe(false);
+  await expect(page.locator('[data-phone-test]')).toBeFocused();
+});
+
+test('focus goes Design → camera toolbar → Result, and the 3D canvas has a name', async ({ page }) => {
+  await expect(page.locator('#viewport canvas')).toHaveAttribute('role', 'img');
+  await expect(page.locator('#viewport canvas')).toHaveAttribute('aria-label', '3D preview of the city model');
+  await page.focus('#view-top');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#result'))).toBe(true);
 });

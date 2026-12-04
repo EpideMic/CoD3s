@@ -378,7 +378,7 @@ describe('sizing and tiles', () => {
     const tight = tileLayout(100, 2.5, 100); // exactly 40 modules per tile
     expect(tight.perAxis).toBe(3);
     expect(tight.maxEdge).toBeLessThanOrEqual(100);
-    expect(() => tileLayout(10, 60, 50)).toThrow(/larger than the max print size/);
+    expect(() => tileLayout(10, 60, 50)).toThrow(/larger than the printer bed size/);
     expect(tileName(0, 0)).toBe('A1');
     expect(tileName(27, 2)).toBe('AB3');
   });

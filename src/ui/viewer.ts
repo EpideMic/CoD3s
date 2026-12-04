@@ -10,6 +10,8 @@ const BLACK = new THREE.Color(0x161616);
 const ACCENT = 0xf5a524;
 /** Buildings rise from the ground over this many ms when a new layout appears. */
 const RISE_MS = 600;
+/** How far out (in normalised screen units, 1 = edge) the model may reach after a camera reset. */
+const FIT_MARGIN = 0.9;
 
 /** Non-indexed geometry with per-triangle colours: above the base plate = white. */
 export function cityGeometry(mesh: Mesh, baseZ: number, white = WHITE, black = BLACK, normals = true): THREE.BufferGeometry {
@@ -64,6 +66,8 @@ export class Viewer {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.domElement.setAttribute('role', 'img');
+    this.renderer.domElement.setAttribute('aria-label', '3D preview of the city model');
     container.appendChild(this.renderer.domElement);
     // Runs before OrbitControls' own wheel handler on the canvas: when the page should
     // scroll, stop the event there so the browser scrolls instead of zooming the model.
@@ -231,14 +235,36 @@ export class Viewer {
     this.onViewChange?.(kind);
     const s = this.footprint;
     const fit = (s / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) * 1.25;
+    const target = this.controls.target.set(0, this.height * 0.25, 0);
     if (kind === 'top') {
       this.camera.position.set(0, fit * 1.15 + this.height, 0.001);
     } else {
       this.camera.position.set(s * 0.55, fit * 0.75, fit * 0.95);
     }
-    this.controls.target.set(0, this.height * 0.25, 0);
     this.camera.near = Math.max(0.1, s / 200);
     this.camera.far = s * 40;
+    this.camera.updateProjectionMatrix();
+    // The distance above only fits the footprint into the vertical field of view. On a
+    // portrait stage (desktop between the side panels, phones) the horizontal one is
+    // narrower, and tall towers stick out at the top, so the model was cut off. Move back
+    // along the same viewing direction until every corner of the model is on screen.
+    const dir = this.camera.position.clone().sub(target);
+    const corner = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      this.camera.lookAt(target);
+      this.camera.updateMatrixWorld();
+      let extent = 0;
+      for (const x of [-s / 2, s / 2])
+        for (const z of [-s / 2, s / 2])
+          for (const y of [0, this.height]) {
+            corner.set(x, y, z).project(this.camera);
+            extent = Math.max(extent, Math.abs(corner.x), Math.abs(corner.y));
+          }
+      if (extent <= FIT_MARGIN) break;
+      dir.multiplyScalar((extent / FIT_MARGIN) * 1.02);
+      this.camera.position.copy(target).add(dir);
+    }
+    this.camera.far = Math.max(this.camera.far, dir.length() * 4);
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.requestRender();
@@ -261,8 +287,50 @@ export class Viewer {
   }
 
   /**
+   * Draw the lit 3D model from straight above into `out` (`px` × `px`), as a phone held
+   * centred `distanceFactor` footprints over the print sees it: light, shadows and the tower
+   * walls that lean outwards towards the edges, upright as the code is read, with no tilt.
+   * Used by "Test with your phone"; the orbit view is left unchanged.
+   */
+  drawTopView(out: HTMLCanvasElement, distanceFactor: number, px = 1024): boolean {
+    if (!this.model) return false;
+    const s = this.footprint;
+    const dist = s * distanceFactor;
+    // Wide enough that the tallest towers at the corners stay in the picture, plus a margin.
+    const half = (s / 2) * 1.06;
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.max(dist - this.height, s * 0.25)));
+    const cam = new THREE.PerspectiveCamera(fov, 1, s / 100, dist * 4);
+    // The scene is y-up and the code's top edge points to -z (see setModel), so look down
+    // with -z as "up" on screen: the code appears upright and unmirrored.
+    cam.position.set(0, dist, 0);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld();
+
+    // Tile cut marks and labels are planning aids, not part of the print.
+    const overlays = this.model.children.filter((c) => c.visible);
+    for (const c of overlays) c.visible = false;
+    const fog = this.scene.fog;
+    this.scene.fog = null;
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(px, px, false);
+    this.renderer.render(this.scene, cam);
+    // Copy in the same task as the render, before the drawing buffer is presented and cleared.
+    out.width = out.height = px;
+    out.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0, px, px);
+
+    for (const c of overlays) c.visible = true;
+    this.scene.fog = fog;
+    this.renderer.setPixelRatio(ratio);
+    this.resize();
+    this.renderer.render(this.scene, this.camera);
+    return true;
+  }
+
+  /**
    * The model seen from straight above in unlit black and white, as RGBA rows from the top:
-   * what the scan check decodes, and what the "test with your phone" view shows.
+   * what the scan check decodes.
    */
   renderTop(
     mesh: Mesh,
