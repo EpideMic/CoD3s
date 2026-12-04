@@ -349,6 +349,10 @@ function regenerate(refit: boolean, okMessage = '') {
   $('dl-tiles-hint').hidden = !tiled;
   // The whole-model colour files don't fit the bed when tiled; each tile in the ZIP has its own.
   $('dl-multi').hidden = tiled;
+  $('dl-single-caption').hidden = tiled;
+  $('dl-friend').textContent = tiled
+    ? 'Not printing yourself? Send the tiles ZIP to whoever prints it.'
+    : 'Not printing yourself? Send the complete STL to whoever prints it.';
   $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =
