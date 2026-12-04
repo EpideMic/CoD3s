@@ -156,6 +156,9 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
   await page.fill('#max-print', '250');
   await expect(page.locator('#size-hint')).toContainText('split into 2 × 2 tiles');
   await expect(page.locator('#dl-tiles')).toBeVisible();
+  // The whole model's base/buildings files don't fit the bed, so they are replaced by the per-tile note.
+  await expect(page.locator('#dl-multi')).toBeHidden();
+  await expect(page.locator('#dl-tiles-hint')).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
   expect(dl.suggestedFilename()).toBe('example-com-tiles.zip');
   const zip = await readFile((await dl.path())!);

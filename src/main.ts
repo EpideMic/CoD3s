@@ -346,6 +346,9 @@ function regenerate(refit: boolean, okMessage = '') {
   $('content-size').dataset.level = sizeHint.level;
   const tiled = tiles.perAxis > 1;
   $('dl-tiles').hidden = !tiled;
+  $('dl-tiles-hint').hidden = !tiled;
+  // The whole-model colour files don't fit the bed when tiled; each tile in the ZIP has its own.
+  $('dl-multi').hidden = tiled;
   $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =

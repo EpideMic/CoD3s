@@ -179,10 +179,11 @@
           </div>
           <div class="downloads">
             <p id="dl-note" class="dl-note" role="status" hidden></p>
-            <button id="dl-tiles" type="button" hidden><span aria-hidden="true">⬇</span> All tiles (.zip)</button>
+            <button id="dl-tiles" type="button" hidden aria-describedby="dl-tiles-hint"><span aria-hidden="true">⬇</span> All tiles (.zip)</button>
+            <p id="dl-tiles-hint" class="dl-caption" hidden>Each tile has its own base and buildings STLs for AMS / MMU printers<span data-exp-3mf hidden>, and a 3MF</span>.</p>
             <button id="dl-city" type="button" aria-describedby="dl-city-hint"><span aria-hidden="true">⬇</span> STL · complete model</button>
             <p id="dl-city-hint" class="dl-caption"></p>
-            <div class="dl-group" role="group" aria-labelledby="dl-multi-caption">
+            <div id="dl-multi" class="dl-group" role="group" aria-labelledby="dl-multi-caption">
               <p id="dl-multi-caption" class="dl-caption">For multi-material printers (AMS / MMU)</p>
               <div id="dl-3mf-field" class="dl-group-inner" hidden>
                 <button id="dl-3mf" class="secondary" type="button"><span aria-hidden="true">⬇</span> 3MF <span class="badge">Experimental</span></button>
