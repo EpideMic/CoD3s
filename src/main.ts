@@ -13,8 +13,10 @@ import {
 import { meshToStl, stlByteLength } from './core/stl';
 import { buildTiles, tileLayout, type TileLayout } from './core/tiles';
 import { createZip } from './core/zip';
+import { cityTo3mf } from './core/threemf';
 import { randomSeed } from './core/rng';
 import { buildWifi, parseWifi, type WifiSecurity } from './core/wifi';
+import { CITY_DATA_ATTRIBUTION, CITY_STYLES, findCityStyle } from './core/cityStyles';
 import { Viewer } from './ui/viewer';
 import { decodeQrFromBlob } from './ui/image';
 
@@ -45,7 +47,7 @@ const PRINT_SLIDERS: SliderDef[] = [
 ];
 const ECL_ORDER: ErrorCorrection[] = ['L', 'M', 'Q', 'H'];
 const ECL_NAME: Record<ErrorCorrection, string> = { L: 'Low', M: 'Medium', Q: 'High', H: 'Maximum' };
-const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-base', 'dl-buildings'];
+const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-3mf', 'dl-base', 'dl-buildings'];
 /** Fix search: seeds tried per height step, height factor per step, max attempts. */
 const FIX_SEEDS = 4;
 const FIX_STEP = 0.85;
@@ -56,6 +58,9 @@ const FIX_KEEP_TOWERS_TRIES = 12;
 const PHONE_DISTANCE = 2;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** Experimental 3MF export: the Experimental section's checkbox. */
+const exp3mfOn = () => $<HTMLInputElement>('exp-3mf').checked;
+const exp3mfHidden = () => (exp3mfOn() ? '' : ' hidden');
 
 const state = {
   mode: 'text' as Mode,
@@ -237,7 +242,7 @@ function syncResult() {
     primary.innerHTML = '<span aria-hidden="true">🛠</span> Fix it';
     primary.dataset.action = 'fix';
   } else if (scanState === 'ok' || (scanState === 'pending' && state.model)) {
-    primary.innerHTML = `<span aria-hidden="true">⬇</span> ${tiled ? 'Tiles · ZIP' : 'Download STL'}`;
+    primary.innerHTML = $(tiled ? 'dl-tiles' : 'dl-city').innerHTML;
     primary.dataset.action = tiled ? 'tiles' : 'city';
   } else {
     primary.textContent = 'Checking…';
@@ -261,7 +266,7 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
   let lastError: unknown;
   for (const ecl of levels) {
     try {
-      const model = buildModel(text, ecl, params, state.width);
+      const model = capForCityStyle(buildModel(text, ecl, params, state.width), text, ecl, notes);
       if (ecl !== state.ecl) {
         notes.push(`Robustness lowered to ${ECL_NAME[ecl]} so the content fits.`);
         state.ecl = ecl;
@@ -274,6 +279,23 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
   }
   throw lastError;
 }
+
+/** Real-city styles stay within the slender-tower limit (SPEC F22) so they never show a print warning. */
+const CITY_STYLE_MAX_RATIO = 4;
+
+function capForCityStyle(model: Model, text: string, ecl: ErrorCorrection, notes: string[]): Model {
+  const p = model.params;
+  if (!findCityStyle(p.cityStyle)) return model;
+  const L = p.layerHeight;
+  const cap = Math.floor((CITY_STYLE_MAX_RATIO * p.moduleSize) / L + 1e-6) * L;
+  if (p.maxHeight <= cap + 1e-9) return model;
+  const capped = buildModel(text, ecl, normalizeParams({ ...p, maxHeight: Math.max(p.minHeight, cap) }), state.width);
+  notes.push(`Towers kept at or below ${+capped.params.maxHeight.toFixed(2)} mm (${CITY_STYLE_MAX_RATIO}× the square size) so the city prints and scans well.`);
+  return capped;
+}
+
+/** Last model a real-city style auto-fixed, so a fix that only improves things does not loop. */
+let lastAutoFixKey = '';
 
 /** Size fields whose typed value is out of range, with the message to show for them. */
 const badSize = new Map<HTMLInputElement, string>();
@@ -310,7 +332,8 @@ function regenerate(refit: boolean, okMessage = '') {
   state.model = model;
   state.tiles = tiles;
   const { meshes, params, qr, city } = model;
-  const note = snapNote(state.params, params);
+  // A city-style height cap is explained by its own note, not as layer snapping.
+  const note = snapNote(findCityStyle(params.cityStyle) ? { ...state.params, maxHeight: params.maxHeight } : state.params, params);
   if (note) notes.push(note);
   if (Math.abs(meshes.footprint - state.width) > 0.05) {
     notes.push(
@@ -318,15 +341,21 @@ function regenerate(refit: boolean, okMessage = '') {
         `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
     );
   }
-  const sizeHint = contentSizeHint(qr.version, qr.size, params.moduleSize, model.text);
+  const sizeHint = contentSizeHint(qr.version, model.text);
   $('content-size').textContent = sizeHint.text;
   $('content-size').dataset.level = sizeHint.level;
   const tiled = tiles.perAxis > 1;
   $('dl-tiles').hidden = !tiled;
+  $('dl-tiles-hint').hidden = !tiled;
+  // The whole-model colour files don't fit the bed when tiled; each tile in the ZIP has its own.
+  $('dl-multi').hidden = tiled;
+  $('dl-single-caption').hidden = tiled;
+  $('dl-friend').innerHTML = tiled
+    ? 'Not printing yourself? Send the tiles ZIP to whoever prints it.'
+    : 'Not printing yourself? Send the <i>STL · complete model</i> to whoever prints it.';
   $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =
-    `${params.moduleSize.toFixed(2)} mm per QR square. ` +
     (tiled
       ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines, tiles labelled A1, A2, …).`
       : 'Fits your printer in one piece.');
@@ -346,7 +375,15 @@ function regenerate(refit: boolean, okMessage = '') {
       );
     }
     closePhoneTest();
-    setScan(evaluate(model));
+    const result = evaluate(model);
+    setScan(result);
+    // With a real-city style, find a layout that scans without the user having to press Fix it.
+    const key = JSON.stringify([model.text, state.width, state.ecl, state.params]);
+    const fixBtn = $('scan').querySelector<HTMLButtonElement>('[data-fix]');
+    if (findCityStyle(params.cityStyle) && result.kind !== 'ok' && fixBtn && !fixing && key !== lastAutoFixKey) {
+      lastAutoFixKey = key;
+      void autoFix(false, fixBtn);
+    }
   } else {
     setScan({ kind: 'pending', html: 'Scan check unavailable (no WebGL).' });
   }
@@ -375,18 +412,22 @@ function regenerate(refit: boolean, okMessage = '') {
     ($('scan').dataset.state === 'fail' ? "<b>Not recommended: this model won't scan.</b> " : '') +
     (tiled
       ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
-      : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`);
+      : 'Print in black, then swap to white at the colour change: see <i>How to print</i>.');
   syncResult();
   $('print-hint').innerHTML =
-    `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
+    `<b>One filament at a time (no AMS):</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
     `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +
     `(the first layer above the ${params.baseThickness.toFixed(2)} mm base). ` +
     `Bambu Studio / OrcaSlicer: right-click the layer slider → <i>Add color change</i>. ` +
     `PrusaSlicer: click <i>+</i> on the layer slider. Load white when the printer pauses.<br>` +
-    `<b>Multi-material (AMS/MMU):</b> import the <i>base</i> and <i>buildings</i> files together, answer <i>Yes</i> to ` +
-    `“load as a single object with multiple parts”, then assign black and white.` +
+    `<b>Automatic colour switching (AMS / MMU):</b> ` +
+    `<span data-exp-3mf${exp3mfHidden()}>open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
+    `in Bambu Studio they are already on filaments 1 and 2 (load black into 1, white into 2). ` +
+    `Bambu Studio warns that the file is not from Bambu Lab: that is expected (click OK if asked). Alternatively, </span>` +
+    `import the <i>base</i> and <i>buildings</i> STLs together, ` +
+    `answer <i>Yes</i> to “load as a single object with multiple parts”, then assign black and white.` +
     (tiled
-      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings files per tile plus <i>layout.txt</i>. Row A is the top edge ` +
+      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings STLs<span data-exp-3mf${exp3mfHidden()}> and a multi-colour 3MF</span> per tile plus <i>layout.txt</i>. Row A is the top edge ` +
         `(as the code is read), column 1 the left edge. Print each tile, then glue them edge to edge on a flat surface.`
       : '');
 }
@@ -400,9 +441,8 @@ const DENSE_VERSION = 7;
  * how to shorten it. Longer content means more, smaller squares, which scan less reliably
  * and leave less room between towers.
  */
-function contentSizeHint(version: number, size: number, moduleSize: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
-  const base = `QR version ${version} · ${size}×${size} squares, ${moduleSize.toFixed(1)} mm each at this width.`;
-  if (version <= EASY_VERSION) return { level: 'ok', text: `${base} Small and easy to scan.` };
+function contentSizeHint(version: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
+  if (version <= EASY_VERSION) return { level: 'ok', text: 'Small and easy to scan.' };
   const isUrl = /^https?:\/\//i.test(text);
   const tracking = isUrl && /[?&](utm_|fbclid|gclid)/i.test(text) ? ' Tracking parameters (utm_…) add a lot of length.' : '';
   const shorter = isUrl
@@ -411,8 +451,8 @@ function contentSizeHint(version: number, size: number, moduleSize: number, text
       ? 'A shorter network name or password makes the code smaller.'
       : 'Shorter text needs fewer, bigger squares and scans more reliably.';
   return version <= DENSE_VERSION
-    ? { level: 'info', text: `${base} Getting dense.${tracking} ${shorter}` }
-    : { level: 'warn', text: `${base} Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
+    ? { level: 'info', text: `Getting dense.${tracking} ${shorter}` }
+    : { level: 'warn', text: `Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
 }
 
 interface ScanResult {
@@ -683,6 +723,12 @@ function download(kind: 'city' | 'base' | 'buildings') {
   save(meshToStl(mesh, `CoD3s QR skyline ${kind}`), 'model/stl', `${fileStem(m.text)}-${kind}.stl`);
 }
 
+function download3mf() {
+  const m = state.model;
+  if (!m) return;
+  save(cityTo3mf(m.meshes), 'model/3mf', `${fileStem(m.text)}-multi.3mf`);
+}
+
 function downloadTiles() {
   const m = state.model;
   const layout = state.tiles;
@@ -706,6 +752,7 @@ function downloadTiles() {
       const mesh = kind === 'city' ? t.meshes.combined : kind === 'base' ? t.meshes.base : t.meshes.buildings;
       entries.push({ name: `${stem}-${t.name}-${kind}.stl`, data: new Uint8Array(meshToStl(mesh, `CoD3s QR skyline tile ${t.name} ${kind}`)) });
     }
+    if (exp3mfOn()) entries.push({ name: `${stem}-${t.name}-multi.3mf`, data: cityTo3mf(t.meshes, `CoD3s QR skyline tile ${t.name}`) });
   }
   entries.unshift({ name: 'layout.txt', data: new TextEncoder().encode(lines.join('\r\n') + '\r\n') });
   save(createZip(entries), 'application/zip', `${stem}-tiles.zip`);
@@ -791,6 +838,57 @@ const qzEl = $<HTMLSelectElement>('quietZoneStyle');
 qzEl.value = state.params.quietZoneStyle;
 qzEl.addEventListener('change', () => {
   state.params = { ...state.params, quietZoneStyle: normalizeParams({ quietZoneStyle: qzEl.value as CityParams['quietZoneStyle'] }).quietZoneStyle };
+  regenerate(false);
+});
+
+const styleEl = $<HTMLSelectElement>('cityStyle');
+for (const s of CITY_STYLES) styleEl.add(new Option(s.name, s.id));
+styleEl.value = state.params.cityStyle;
+function showStyleNote() {
+  const s = findCityStyle(state.params.cityStyle);
+  const note = $('city-style-note');
+  note.hidden = !s;
+  if (s) {
+    const top = s.landmarks.slice(0, 3).map((l) => `${l.name} (${l.heightM} m)`).join(', ');
+    note.textContent = `${s.sizeKm} × ${s.sizeKm} km, north at the top as the code is read. Tallest: ${top}. ` +
+      `Downtown effect and Skyscrapers are not used. ${CITY_DATA_ATTRIBUTION}`;
+  }
+  for (const k of ['downtown', 'skyscraperChance'] as const) $<HTMLInputElement>(`p-${k}`).disabled = !!s;
+}
+showStyleNote();
+
+// Experimental: real-world city styles are off by default and come with a disclaimer.
+const expCityEl = $<HTMLInputElement>('exp-city-styles');
+function applyExperimentalCities() {
+  const on = expCityEl.checked;
+  $('city-style-field').hidden = !on;
+  $('exp-city-disclaimer').hidden = !on;
+  if (!on && findCityStyle(state.params.cityStyle)) {
+    styleEl.value = 'generic';
+    state.params = { ...state.params, cityStyle: 'generic' };
+    showStyleNote();
+    regenerate(false);
+  }
+}
+expCityEl.checked = false;
+applyExperimentalCities();
+expCityEl.addEventListener('change', applyExperimentalCities);
+
+// Experimental: the multi-colour 3MF download is off by default and comes with a disclaimer.
+function applyExperimental3mf() {
+  const on = exp3mfOn();
+  $('dl-3mf-field').hidden = !on;
+  $('exp-3mf-disclaimer').hidden = !on;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-exp-3mf]')) el.hidden = !on;
+}
+$<HTMLInputElement>('exp-3mf').checked = false;
+applyExperimental3mf();
+$('exp-3mf').addEventListener('change', applyExperimental3mf);
+
+styleEl.addEventListener('change', () => {
+  animateNext = true;
+  state.params = { ...state.params, cityStyle: normalizeParams({ cityStyle: styleEl.value }).cityStyle };
+  showStyleNote();
   regenerate(false);
 });
 
@@ -889,6 +987,7 @@ for (const b of presets) {
   });
 }
 syncPresets();
+$('dl-3mf').addEventListener('click', download3mf);
 $('dl-base').addEventListener('click', () => download('base'));
 $('dl-buildings').addEventListener('click', () => download('buildings'));
 $('view-perspective').addEventListener('click', () => viewer?.view('perspective'));

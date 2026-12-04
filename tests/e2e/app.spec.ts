@@ -35,7 +35,7 @@ test('default model renders and is scannable', async ({ page }) => {
   await expect(page.locator('#scan-text')).toHaveText('https://example.com');
   await expect(page.locator('#stats')).toContainText('99.0 × 99.0 mm');
   await expect(page.locator('#stats-key')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
-  await expect(page.locator('#dl-city-hint')).toContainText('layer 13');
+  await expect(page.locator('#dl-city-hint')).toContainText('How to print');
   // Only the key facts are visible up front; the rest is under "Technical details".
   await expect(page.locator('#stats-key dt')).toHaveText(['Footprint', 'Height', 'Print pieces', 'Colour change']);
   await expect(page.locator('#stats-more')).toContainText('Triangles');
@@ -94,7 +94,7 @@ test('text input and parameters regenerate the model', async ({ page }) => {
   await page.fill('#width', '150');
   await expect(page.locator('#stats')).toContainText('Footprint150.0 × 150.0 mm');
   const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+) per side/)![1]);
-  await expect(page.locator('#size-hint')).toContainText(`${(150 / n).toFixed(2)} mm per QR square`);
+  await expect(page.locator('#stats-more')).toContainText(`Square size${(150 / n).toFixed(2)} mm`);
 
   const before = await page.locator('#stats').textContent();
   await page.click('#reroll');
@@ -156,6 +156,9 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
   await page.fill('#max-print', '250');
   await expect(page.locator('#size-hint')).toContainText('split into 2 × 2 tiles');
   await expect(page.locator('#dl-tiles')).toBeVisible();
+  // The whole model's base/buildings files don't fit the bed, so they are replaced by the per-tile note.
+  await expect(page.locator('#dl-multi')).toBeHidden();
+  await expect(page.locator('#dl-tiles-hint')).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
   expect(dl.suggestedFilename()).toBe('example-com-tiles.zip');
   const zip = await readFile((await dl.path())!);
@@ -171,6 +174,7 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
   }
   expect(names).toContain('layout.txt');
   expect(names).toContain('example-com-B2-buildings.stl');
+  expect(names.some((n) => n.endsWith('.3mf'))).toBe(false); // 3MF is experimental, off by default
 });
 
 test('Fix it resolves a phone-scan warning', async ({ page }) => {
@@ -243,7 +247,7 @@ test('the verdict card names the problem and Keep my towers never lowers them', 
 
 test('content size is shown live and long links get a shorten hint', async ({ page }) => {
   await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'ok');
-  await expect(page.locator('#content-size')).toContainText('QR version 2 · 25×25 squares');
+  await expect(page.locator('#content-size')).toHaveText('Small and easy to scan.');
   await page.fill('#text', 'https://www.example-shop.com/products/summer-collection-2026?utm_source=print&utm_campaign=skyline');
   await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'warn');
   await expect(page.locator('#content-size')).toContainText('Tracking parameters');
@@ -384,4 +388,63 @@ test('focus goes Design → camera toolbar → Result, and the 3D canvas has a n
   await page.focus('#view-top');
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => !!document.activeElement?.closest('#result'))).toBe(true);
+});
+
+test('real-world city styles are experimental: off by default, with a disclaimer when turned on', async ({ page }) => {
+  await expect(page.locator('#exp-city-styles')).not.toBeChecked();
+  await expect(page.locator('#city-style-field')).toBeHidden();
+  await expect(page.locator('#exp-city-disclaimer')).toBeHidden();
+
+  await page.check('#exp-city-styles');
+  await expect(page.locator('#exp-city-disclaimer')).toBeVisible();
+  await expect(page.locator('#exp-city-disclaimer')).toHaveText(/Experimental/);
+  await expect(page.locator('#city-style-field')).toBeVisible();
+
+  await page.selectOption('#cityStyle', 'new-york');
+  await expect(page.locator('#city-style-note')).toContainText('One World Trade Center');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok');
+  await expect(page.locator('#scan .issues')).toHaveCount(0);
+
+  // Turning it off hides the menu and goes back to a random city.
+  await page.uncheck('#exp-city-styles');
+  await expect(page.locator('#city-style-field')).toBeHidden();
+  await expect(page.locator('#exp-city-disclaimer')).toBeHidden();
+  await expect(page.locator('#cityStyle')).toHaveValue('generic');
+  await expect(page.locator('#city-style-note')).toBeHidden();
+});
+
+test('3MF export is experimental: off by default, with a disclaimer when turned on', async ({ page }) => {
+  await expect(page.locator('#exp-3mf')).not.toBeChecked();
+  await expect(page.locator('#dl-3mf')).toBeHidden();
+  await expect(page.locator('#exp-3mf-disclaimer')).toBeHidden();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeHidden();
+
+  await page.check('#exp-3mf');
+  await expect(page.locator('#exp-3mf-disclaimer')).toBeVisible();
+  await expect(page.locator('#exp-3mf-disclaimer')).toHaveText(/Experimental/);
+  await expect(page.locator('#dl-3mf')).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toContainText('open the 3MF');
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-3mf')]);
+  expect(dl.suggestedFilename()).toBe('example-com-multi.3mf');
+  const pkg = await readFile((await dl.path())!);
+  expect(pkg.readUInt32LE(0)).toBe(0x04034b50); // a ZIP package
+  expect(pkg.toString('latin1')).toContain('3D/3dmodel.model');
+  expect(pkg.toString('latin1')).toContain('Metadata/model_settings.config');
+
+  // With the toggle on, the tiles ZIP also holds one 3MF per tile.
+  await page.fill('#width', '400');
+  await page.fill('#max-print', '250');
+  await expect(page.locator('#dl-tiles')).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').last()).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').last()).toContainText('a multi-colour 3MF');
+  const [tiles] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
+  const zip = await readFile((await tiles.path())!);
+  expect(zip.toString('latin1')).toContain('example-com-A1-multi.3mf');
+
+  await page.uncheck('#exp-3mf');
+  await expect(page.locator('#dl-3mf')).toBeHidden();
+  await expect(page.locator('#exp-3mf-disclaimer')).toBeHidden();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeHidden();
 });

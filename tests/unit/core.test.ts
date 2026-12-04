@@ -9,7 +9,9 @@ import { buildWifi, parseWifi } from '../../src/core/wifi';
 import { buildModel, fileStem } from '../../src/core/pipeline';
 import { buildTiles, tileLayout, tileName } from '../../src/core/tiles';
 import { createZip, crc32 } from '../../src/core/zip';
-import { bounds, degenerateTriangles, signedVolume, topZAt, unmatchedEdges } from './helpers';
+import { cityTo3mf } from '../../src/core/threemf';
+import { findCityStyle, sampleProfile } from '../../src/core/cityStyles';
+import { bounds, degenerateTriangles, nonManifoldEdges, readStoredZip, signedVolume, topZAt, unmatchedEdges } from './helpers';
 
 const URL = 'https://example.com/hello-skyline';
 
@@ -48,7 +50,7 @@ describe('params', () => {
     expect(p.baseThickness).toBeCloseTo(1.96, 6);
     expect(p.minHeight).toBeCloseTo(1.12, 6);
     expect(p.maxHeight).toBeCloseTo(8.96, 6);
-    expect(snapNote({ layerHeight: 0.28, baseThickness: 2, minHeight: 1, maxHeight: 9 }, p)).toMatch(/0\.28 mm layer grid/);
+    expect(snapNote({ layerHeight: 0.28, baseThickness: 2, minHeight: 1, maxHeight: 9 }, p)).toMatch(/whole 0\.28 mm layers/);
     expect(snapNote(DEFAULT_PARAMS, normalizeParams(DEFAULT_PARAMS))).toBeNull();
     const tiny = normalizeParams({ layerHeight: 0.6, minHeight: 0.2, maxHeight: 0.2 });
     expect(tiny.minHeight).toBe(0.6);
@@ -215,11 +217,28 @@ describe('mesh', () => {
         z[i] = k < 0.25 ? NaN : k < 0.4 ? 1 : 1 + Math.floor(rng() * 5) * 0.5;
         if (!Number.isNaN(z[i])) expected += z[i] - 0 ;
       }
+      const exact = buildHeightfieldMesh({ cols, rows, cell: 2, z }, 0, [1], 0);
+      expect(unmatchedEdges(exact)).toBe(0);
+      expect(signedVolume(exact)).toBeCloseTo(expected * 4, 3);
+      // With weld posts, cells touching only at a corner become one solid: no edge has 4 faces.
       const m = buildHeightfieldMesh({ cols, rows, cell: 2, z }, 0, [1]);
       expect(unmatchedEdges(m)).toBe(0);
+      expect(nonManifoldEdges(m)).toBe(0);
       expect(degenerateTriangles(m)).toBe(0);
-      expect(signedVolume(m)).toBeCloseTo(expected * 4, 3);
+      expect(signedVolume(m)).toBeCloseTo(expected * 4, 0);
     }
+  });
+
+  it('weld posts only add geometry around themselves (triangle budget)', () => {
+    const rng = createRng('budget');
+    const n = 33;
+    const z = new Float64Array(n * n);
+    for (let i = 0; i < z.length; i++) z[i] = rng() < 0.5 ? NaN : 1 + Math.floor(rng() * 8) * 0.5;
+    const plain = buildHeightfieldMesh({ cols: n, rows: n, cell: 3, z }, 0, [], 0);
+    const welded = buildHeightfieldMesh({ cols: n, rows: n, cell: 3, z }, 0);
+    expect(nonManifoldEdges(plain)).toBeGreaterThan(0); // the pattern has corner-only contacts
+    expect(nonManifoldEdges(welded)).toBe(0);
+    expect(welded.triangleCount / plain.triangleCount).toBeLessThan(1.6);
   });
 
   it('city meshes are closed, sized and have expected volumes', () => {
@@ -235,6 +254,7 @@ describe('mesh', () => {
 
     for (const mesh of [m.combined, m.base, m.buildings]) {
       expect(unmatchedEdges(mesh)).toBe(0);
+      expect(nonManifoldEdges(mesh)).toBe(0);
       expect(degenerateTriangles(mesh)).toBe(0);
     }
     expect(signedVolume(m.base)).toBeCloseTo(baseVol, 0);
@@ -298,6 +318,8 @@ describe('property: random content and extreme parameters', () => {
       const p = model.params;
       expect(unmatchedEdges(meshes.combined)).toBe(0);
       expect(unmatchedEdges(meshes.buildings)).toBe(0);
+      expect(nonManifoldEdges(meshes.combined)).toBe(0);
+      expect(nonManifoldEdges(meshes.buildings)).toBe(0);
       for (let i = 0; i < city.heights.length; i++) expect(city.heights[i]).toBeLessThanOrEqual(p.maxHeight + 1e-9);
       const n = city.size;
       const dark = new Uint8Array(n * n);
@@ -324,6 +346,41 @@ describe('stl', () => {
     const view = new DataView(buf);
     // Normal of first triangle (a top face) points up.
     expect(view.getFloat32(84 + 8, true)).toBeCloseTo(1, 5);
+  });
+});
+
+describe('3mf', () => {
+  it('holds base and buildings as one watertight object', () => {
+    const model = buildModel(URL, 'M', {});
+    const files = readStoredZip(cityTo3mf(model.meshes));
+    expect([...files.keys()].sort()).toEqual(['3D/3dmodel.model', 'Metadata/model_settings.config', '[Content_Types].xml', '_rels/.rels']);
+    const settings = new TextDecoder().decode(files.get('Metadata/model_settings.config'));
+    expect(settings).toMatch(/<object id="4">/);
+    expect(settings).toMatch(/<part id="2" subtype="normal_part">\s*<metadata key="name" value="Base \(black\)"\/>\s*<metadata key="extruder" value="1"\/>/);
+    expect(settings).toMatch(/<part id="3" subtype="normal_part">\s*<metadata key="name" value="Buildings \(white\)"\/>\s*<metadata key="extruder" value="2"\/>/);
+    expect(new TextDecoder().decode(files.get('_rels/.rels'))).toContain('Target="/3D/3dmodel.model"');
+    const xml = new TextDecoder().decode(files.get('3D/3dmodel.model'));
+    expect(xml).toContain('unit="millimeter"');
+    // No core-spec colours: Bambu Studio would map them itself and drop the part filaments.
+    expect(xml).not.toContain('basematerials');
+    expect(xml).not.toContain('pindex');
+    expect(xml).toMatch(/<build><item objectid="4"\/><\/build>/);
+    expect(xml).toContain('<components><component objectid="2"/><component objectid="3"/></components>');
+
+    const objects = [...xml.matchAll(/<object id="(\d+)"[^>]*><mesh>([\s\S]*?)<\/object>/g)];
+    const expected = [model.meshes.base, model.meshes.buildings];
+    expect(objects.map((o) => o[1])).toEqual(['2', '3']);
+    objects.forEach((o, i) => {
+      const verts = [...o[2].matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)].map((v) => [+v[1], +v[2], +v[3]]);
+      const tris = [...o[2].matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)].map((t) => [+t[1], +t[2], +t[3]]);
+      expect(tris.length).toBe(expected[i].triangleCount);
+      // Rebuild a triangle soup from the indexed mesh: it must still be closed and keep its volume.
+      const positions = new Float32Array(tris.flatMap((t) => t.flatMap((v) => verts[v])));
+      const mesh = { positions, triangleCount: tris.length };
+      expect(unmatchedEdges(mesh)).toBe(0);
+      expect(degenerateTriangles(mesh)).toBe(0);
+      expect(signedVolume(mesh) / signedVolume(expected[i])).toBeCloseTo(1, 4);
+    });
   });
 });
 
@@ -391,7 +448,10 @@ describe('sizing and tiles', () => {
     expect(tiles.map((t) => t.name)).toEqual(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3']);
     let vol = 0;
     for (const t of tiles) {
-      for (const mesh of [t.meshes.combined, t.meshes.base, t.meshes.buildings]) expect(unmatchedEdges(mesh)).toBe(0);
+      for (const mesh of [t.meshes.combined, t.meshes.base, t.meshes.buildings]) {
+        expect(unmatchedEdges(mesh)).toBe(0);
+        expect(nonManifoldEdges(mesh)).toBe(0);
+      }
       expect(t.meshes.footprint).toBeLessThanOrEqual(150);
       expect(t.meshes.depth).toBeLessThanOrEqual(150);
       expect(signedVolume(t.meshes.base) + signedVolume(t.meshes.buildings)).toBeCloseTo(signedVolume(t.meshes.combined), 0);
@@ -427,5 +487,38 @@ describe('zip', () => {
       expect(dv.getUint32(p + 16, true)).toBe(crc32(f.data));
       p += 46 + nameLen;
     }
+  });
+});
+
+describe('city styles', () => {
+  it('rejects unknown styles and keeps a known one', () => {
+    expect(normalizeParams({ cityStyle: 'atlantis' }).cityStyle).toBe('generic');
+    expect(normalizeParams({ cityStyle: 'new-york' }).cityStyle).toBe('new-york');
+  });
+
+  it('follows the real height map: Manhattan rivers stay low, landmarks reach max height', () => {
+    const qr = encodeQr(URL);
+    const p = normalizeParams({ cityStyle: 'new-york' });
+    const city = generateCity(qr, p);
+    expect(city.heights).not.toEqual(generateCity(qr, normalizeParams({})).heights);
+    const lightHeights = [...city.heights].filter((_, i) => city.light[i]);
+    expect(Math.max(...lightHeights)).toBe(p.maxHeight);
+    // Squares over water (profile 0) are much lower than squares over the tall districts.
+    const style = findCityStyle('new-york')!;
+    const mean = (xs: number[]) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
+    const water: number[] = [];
+    const towers: number[] = [];
+    for (let r = 0; r < city.size; r++) {
+      for (let c = 0; c < city.size; c++) {
+        const i = r * city.size + c;
+        if (!city.light[i]) continue;
+        const t = sampleProfile(style, city.size, r, c, 1, 1);
+        if (t === 0) water.push(city.heights[i]);
+        if (t > 0.6) towers.push(city.heights[i]);
+      }
+    }
+    expect(water.length).toBeGreaterThan(0);
+    expect(towers.length).toBeGreaterThan(0);
+    expect(mean(water)).toBeLessThan(0.6 * mean(towers));
   });
 });

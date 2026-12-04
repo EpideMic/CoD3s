@@ -77,3 +77,38 @@ export function topZAt(mesh: Mesh, x: number, y: number): number {
   }
   return best;
 }
+
+/** Read a stored (uncompressed) ZIP, as written by createZip, into name → bytes. */
+export function readStoredZip(zip: Uint8Array): Map<string, Uint8Array> {
+  const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const eocd = zip.length - 22;
+  if (dv.getUint32(eocd, true) !== 0x06054b50) throw new Error('no ZIP end record');
+  const files = new Map<string, Uint8Array>();
+  let p = dv.getUint32(eocd + 16, true);
+  for (let i = 0; i < dv.getUint16(eocd + 10, true); i++) {
+    const nameLen = dv.getUint16(p + 28, true);
+    const size = dv.getUint32(p + 24, true);
+    const local = dv.getUint32(p + 42, true);
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    files.set(new TextDecoder().decode(zip.subarray(p + 46, p + 46 + nameLen)), zip.subarray(start, start + size));
+    p += 46 + nameLen;
+  }
+  return files;
+}
+
+/** Edges (by position) not shared by exactly two triangles, as slicers count them. */
+export function nonManifoldEdges(mesh: Mesh): number {
+  const counts = new Map<string, number>();
+  const p = mesh.positions;
+  for (let t = 0; t < mesh.triangleCount; t++) {
+    const v = [key(p, t * 9), key(p, t * 9 + 3), key(p, t * 9 + 6)];
+    for (let e = 0; e < 3; e++) {
+      const a = v[e], b = v[(e + 1) % 3];
+      const k = a < b ? `${a}|${b}` : `${b}|${a}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  let n = 0;
+  for (const c of counts.values()) if (c !== 2) n++;
+  return n;
+}
