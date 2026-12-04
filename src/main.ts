@@ -836,6 +836,24 @@ function showStyleNote() {
   for (const k of ['downtown', 'skyscraperChance'] as const) $<HTMLInputElement>(`p-${k}`).disabled = !!s;
 }
 showStyleNote();
+
+// Experimental: real-world city styles are off by default and come with a disclaimer.
+const expCityEl = $<HTMLInputElement>('exp-city-styles');
+function applyExperimentalCities() {
+  const on = expCityEl.checked;
+  $('city-style-field').hidden = !on;
+  $('exp-city-disclaimer').hidden = !on;
+  if (!on && findCityStyle(state.params.cityStyle)) {
+    styleEl.value = 'generic';
+    state.params = { ...state.params, cityStyle: 'generic' };
+    showStyleNote();
+    regenerate(false);
+  }
+}
+expCityEl.checked = false;
+applyExperimentalCities();
+expCityEl.addEventListener('change', applyExperimentalCities);
+
 styleEl.addEventListener('change', () => {
   animateNext = true;
   state.params = { ...state.params, cityStyle: normalizeParams({ cityStyle: styleEl.value }).cityStyle };

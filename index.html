@@ -72,13 +72,15 @@
 
         <details class="section">
           <summary><h2>2 · City</h2></summary>
-          <label class="field">
-            <span>City style <small>· heights from a real skyline, or a random one</small></span>
-            <select id="cityStyle">
-              <option value="generic">Random city</option>
-            </select>
-          </label>
-          <p id="city-style-note" class="slider-hint" hidden></p>
+          <div id="city-style-field" hidden>
+            <label class="field">
+              <span>City style <span class="badge">Experimental</span> <small>· heights from a real skyline, or a random one</small></span>
+              <select id="cityStyle">
+                <option value="generic">Random city</option>
+              </select>
+            </label>
+            <p id="city-style-note" class="slider-hint" hidden></p>
+          </div>
           <div id="city-controls" class="controls"></div>
           <div class="row">
             <label class="field grow">
@@ -120,6 +122,15 @@
               </label>
             </div>
           </details>
+        </details>
+
+        <details class="section" id="experimental-section">
+          <summary><h2>Experimental</h2></summary>
+          <label class="check">
+            <input id="exp-city-styles" type="checkbox" />
+            Real-world city styles
+          </label>
+          <p id="exp-city-disclaimer" class="disclaimer" role="note" hidden>⚠ Experimental: results may be inaccurate and may change.</p>
         </details>
       </aside>
 

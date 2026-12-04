@@ -195,6 +195,8 @@ button.secondary:hover { border-color: var(--accent); }
 .tabs label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
 .tabs input { position: absolute; opacity: 0; pointer-events: none; }
 .tabs label:has(input:focus-visible) { outline: 2px solid #fff; }
+.badge { display: inline-block; padding: 0 6px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; line-height: 16px; vertical-align: 1px; }
+.disclaimer { margin: 0 0 8px; color: var(--accent); font-size: 12.5px; }
 .check { display: flex; gap: 6px; align-items: center; padding-bottom: 8px; font-size: 12.5px; }
 .field small, .slider-hint { color: var(--muted); font-size: 12.5px; }
 .slider-hint { margin-top: -2px; }

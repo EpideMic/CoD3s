@@ -385,3 +385,26 @@ test('focus goes Design → camera toolbar → Result, and the 3D canvas has a n
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => !!document.activeElement?.closest('#result'))).toBe(true);
 });
+
+test('real-world city styles are experimental: off by default, with a disclaimer when turned on', async ({ page }) => {
+  await expect(page.locator('#exp-city-styles')).not.toBeChecked();
+  await expect(page.locator('#city-style-field')).toBeHidden();
+  await expect(page.locator('#exp-city-disclaimer')).toBeHidden();
+
+  await page.check('#exp-city-styles');
+  await expect(page.locator('#exp-city-disclaimer')).toBeVisible();
+  await expect(page.locator('#exp-city-disclaimer')).toHaveText(/Experimental/);
+  await expect(page.locator('#city-style-field')).toBeVisible();
+
+  await page.selectOption('#cityStyle', 'new-york');
+  await expect(page.locator('#city-style-note')).toContainText('One World Trade Center');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok');
+  await expect(page.locator('#scan .issues')).toHaveCount(0);
+
+  // Turning it off hides the menu and goes back to a random city.
+  await page.uncheck('#exp-city-styles');
+  await expect(page.locator('#city-style-field')).toBeHidden();
+  await expect(page.locator('#exp-city-disclaimer')).toBeHidden();
+  await expect(page.locator('#cityStyle')).toHaveValue('generic');
+  await expect(page.locator('#city-style-note')).toBeHidden();
+});
