@@ -10,6 +10,8 @@ const BLACK = new THREE.Color(0x161616);
 const ACCENT = 0xf5a524;
 /** Buildings rise from the ground over this many ms when a new layout appears. */
 const RISE_MS = 600;
+/** How far out (in normalised screen units, 1 = edge) the model may reach after a camera reset. */
+const FIT_MARGIN = 0.9;
 
 /** Non-indexed geometry with per-triangle colours: above the base plate = white. */
 export function cityGeometry(mesh: Mesh, baseZ: number, white = WHITE, black = BLACK, normals = true): THREE.BufferGeometry {
@@ -233,14 +235,36 @@ export class Viewer {
     this.onViewChange?.(kind);
     const s = this.footprint;
     const fit = (s / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) * 1.25;
+    const target = this.controls.target.set(0, this.height * 0.25, 0);
     if (kind === 'top') {
       this.camera.position.set(0, fit * 1.15 + this.height, 0.001);
     } else {
       this.camera.position.set(s * 0.55, fit * 0.75, fit * 0.95);
     }
-    this.controls.target.set(0, this.height * 0.25, 0);
     this.camera.near = Math.max(0.1, s / 200);
     this.camera.far = s * 40;
+    this.camera.updateProjectionMatrix();
+    // The distance above only fits the footprint into the vertical field of view. On a
+    // portrait stage (desktop between the side panels, phones) the horizontal one is
+    // narrower, and tall towers stick out at the top, so the model was cut off. Move back
+    // along the same viewing direction until every corner of the model is on screen.
+    const dir = this.camera.position.clone().sub(target);
+    const corner = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+      this.camera.lookAt(target);
+      this.camera.updateMatrixWorld();
+      let extent = 0;
+      for (const x of [-s / 2, s / 2])
+        for (const z of [-s / 2, s / 2])
+          for (const y of [0, this.height]) {
+            corner.set(x, y, z).project(this.camera);
+            extent = Math.max(extent, Math.abs(corner.x), Math.abs(corner.y));
+          }
+      if (extent <= FIT_MARGIN) break;
+      dir.multiplyScalar((extent / FIT_MARGIN) * 1.02);
+      this.camera.position.copy(target).add(dir);
+    }
+    this.camera.far = Math.max(this.camera.far, dir.length() * 4);
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.requestRender();
