@@ -1,4 +1,5 @@
 /** Model parameters: defaults, ranges and clamping (see SPEC §3.5). */
+import { GENERIC_STYLE, findCityStyle } from './cityStyles';
 
 export type QuietZoneStyle = 'city' | 'flat';
 export type ErrorCorrection = 'L' | 'M' | 'Q' | 'H';
@@ -16,6 +17,8 @@ export interface CityParams {
   downtown: number;
   skyscraperChance: number;
   setbackChance: number;
+  /** 'generic' or the id of a real-city height map (cityStyles.ts). */
+  cityStyle: string;
   seed: string;
 }
 
@@ -32,6 +35,7 @@ export const DEFAULT_PARAMS: CityParams = {
   downtown: 0.6,
   skyscraperChance: 0.06,
   setbackChance: 0.35,
+  cityStyle: GENERIC_STYLE,
   seed: 'skyline',
 };
 
@@ -84,6 +88,7 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
   out.maxHeight = Math.max(out.minHeight, snap(out.maxHeight, Math.floor));
   out.quietZoneStyle = p.quietZoneStyle === 'flat' ? 'flat' : 'city';
   out.seed = String(p.seed ?? DEFAULT_PARAMS.seed);
+  out.cityStyle = findCityStyle(String(p.cityStyle)) ? String(p.cityStyle) : GENERIC_STYLE;
   return out;
 }
 

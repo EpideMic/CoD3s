@@ -2,6 +2,7 @@
 import type { QrMatrix } from './qr';
 import type { CityParams } from './params';
 import { createRng, randInt, shuffle, type Rng } from './rng';
+import { findCityStyle, sampleProfile } from './cityStyles';
 
 export interface Block {
   r: number;
@@ -110,6 +111,7 @@ export function generateCity(qr: QrMatrix, p: CityParams): CityGrid {
   const centre = (size - 1) / 2;
   const maxDist = Math.SQRT2 * centre || 1;
   const heights = new Float64Array(n);
+  const style = findCityStyle(p.cityStyle);
   for (const b of blocks) {
     const isQuiet = quiet[b.r * size + b.c] === 1;
     if (separateQuiet && isQuiet) {
@@ -118,7 +120,10 @@ export function generateCity(qr: QrMatrix, p: CityParams): CityGrid {
       const br = b.r + (b.h - 1) / 2;
       const bc = b.c + (b.w - 1) / 2;
       const d = Math.min(1, Math.hypot(br - centre, bc - centre) / maxDist);
-      b.height = quantizeHeight(blockHeight(rng, d, p), p);
+      const raw = style
+        ? styledHeight(rng, sampleProfile(style, size, b.r, b.c, b.h, b.w), p)
+        : blockHeight(rng, d, p);
+      b.height = quantizeHeight(raw, p);
       maybeSetback(rng, b, p);
     }
     for (let rr = b.r; rr < b.r + b.h; rr++) {
@@ -133,6 +138,15 @@ export function generateCity(qr: QrMatrix, p: CityParams): CityGrid {
   }
 
   return { size, quietZone: q, light, heights, blockId, blocks };
+}
+
+/**
+ * Raw height from a real city's profile value t (0..1, see cityStyles.ts). Landmark cells
+ * (t near 1) stay at full height; everything else gets some jitter so blocks do not look cloned.
+ */
+function styledHeight(rng: Rng, t: number, p: CityParams): number {
+  const jitter = t > 0.95 ? 1 : 0.75 + 0.25 * rng();
+  return p.minHeight + (p.maxHeight - p.minHeight) * t * jitter;
 }
 
 /** Raw (unquantised) height for a block at normalised distance d from the centre. */

@@ -1,0 +1,7 @@
+[
+  { "id": "new-york", "name": "New York (Manhattan)", "lat": 40.735, "lon": -73.99, "sizeKm": 8 },
+  { "id": "chicago", "name": "Chicago (Loop)", "lat": 41.882, "lon": -87.630, "sizeKm": 4 },
+  { "id": "london", "name": "London (Westminster to the City)", "lat": 51.503, "lon": -0.105, "sizeKm": 6, "emptyBelowM": 10, "emptyShare": 0.6 },
+  { "id": "cologne", "name": "Cologne (around the Cathedral)", "lat": 50.9413, "lon": 6.9583, "sizeKm": 5 },
+  { "id": "paris", "name": "Paris (with La Défense)", "lat": 48.872, "lon": 2.275, "sizeKm": 9 }
+]

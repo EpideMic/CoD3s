@@ -1,0 +1,360 @@
+{
+ "attribution": "Building heights: GHSL GHS-BUILT-H R2023A (European Commission JRC, CC BY 4.0), pooled and rescaled. Landmarks: Wikidata (CC0).",
+ "styles": [
+  {
+   "id": "new-york",
+   "name": "New York (Manhattan)",
+   "sizeKm": 8,
+   "grid": 32,
+   "maxM": 546,
+   "gamma": 0.5,
+   "data": "KikpKC0sLCYbFgAAACcxPkKOkjgkHiw4PT87PjwxMCcrJyUnKCsrIAAAAAAcJzA0OT2TuiYqNTc9Q0NFQi4mJi4qJikpJh8YAAAAACkxMzk3P6bt5I84OTc8Qkc7KywpKDM9LCglGQAAAAAgLzY2ODeoOpI+oKg+bjlFSkcxKicoOFBGMS0dAAAAAB4vnTUxNZ6lw4SZ4as8Nz06Kzg1KCswMDQ5NyAAAAAhKS8znDk7sJywopi2oUJFLigrKz08LTEuLiQAAAAAABmovTg5hcPRn5DgnqtLQEk1LywnKTIvLC0xKQAAAAAAJMDZPTk7O5eg4quaPzsyMhgmKiYsLj8uLy8uIAAAACEuN0m+pUhDPJecw3pBsTQpEScmKi0sRzcvLzUnAAAAIjA1OjxE0kpFmEY+mUCHIhMYJCssMDktLiopJSAAABstMjc3PD0+hOlEjj9BOy8AACMlKiszqCopKiwoGQAAHS83Mzc7QENAmEBBQDiNAAAALjQrMDU4LSwrMS8AAAAALj46NDA8Q0OWPD8/OScAABorNjMuKy8wLjkwJQAAABYxRUI5NDQ3qIA5Q01AAAAAGScsKyosLzE0OWsAAAAAAC0zNjUyODs/QD1DUEoAAAAXIyQlJCUrNDcwKBwAAAAALjE0MzE6QD85MkJFMAAAAAAlKSYmJiMmJCYgAAAAACE2OCw1NTU5PDo5ODcqAAAAIi8wKiUsLCcnHgAAAAAAKjo6Lzk9Pzo1Nzk2NSwAABQlMjMwJi8wQz4vEwAAACMoOT0tMDxBQDgyMTI1MwAAAB8pMjArJyaLSjcAAAAAAC07PzouNDMwLis3NjM7JgAAHSkqKyciIjUxLRoAAAAAJjJvOC0zNDEuLTg7NCwhAAAeIyQjJCMiOjknAAAAAAAmMzQxLDQ0Mi4tLDk4LAAAACUoJiQkJShDOSsAAAAAG4YyNTQxLjEwKy41NjUtAAAiKzExKSkqL0k7KgAAAAApMkStNjQyLi8uLTg4MAAAHCwtMjMwKy0xtTAZAAAAAC2pRI5BOjgxMTk7NS8pFAAmLjExMjErLS47qCEAAAAvpf+5TJE7OzQuNUQ+MikTACszNDIxMjArMCgmAAAAAC01xqm9PYo1L58xMS0sJwAAMjQzMzUxMS0wIAAAAAAAL222nqZKMi0tKiomKAAAAB88PzY1NjQvLykgGQAAAAAn2Zq4un43GgAAAAAAAAAkIzxCOjk1NDIxMAAAAAAAACR7yaR/nDcAHicrLCwvJScnLUI9MzQyNTMyAAAAAAAAAIwsnjEkACY4NTEzLjIrIicqLDE1NzgxLy8AAAAAAAAAAB8jAAAhLTk4NDMtMDM6PSsrKzY2ODQwNQ==",
+   "landmarks": [
+    {
+     "name": "One World Trade Center",
+     "heightM": 546,
+     "r": 25,
+     "c": 8
+    },
+    {
+     "name": "Central Park Tower",
+     "heightM": 472,
+     "r": 2,
+     "c": 19
+    },
+    {
+     "name": "Empire State Building",
+     "heightM": 457,
+     "r": 10,
+     "c": 17
+    },
+    {
+     "name": "111 West 57th Street",
+     "heightM": 435,
+     "r": 2,
+     "c": 20
+    },
+    {
+     "name": "One Vanderbilt",
+     "heightM": 427,
+     "r": 7,
+     "c": 19
+    },
+    {
+     "name": "432 Park Avenue",
+     "heightM": 426,
+     "r": 4,
+     "c": 22
+    },
+    {
+     "name": "270 Park Avenue",
+     "heightM": 423,
+     "r": 6,
+     "c": 20
+    },
+    {
+     "name": "Edgar Towers Skyvoid",
+     "heightM": 396,
+     "r": 28,
+     "c": 7
+    },
+    {
+     "name": "30 Hudson Yards",
+     "heightM": 395,
+     "r": 7,
+     "c": 12
+    },
+    {
+     "name": "15 Penn Plaza",
+     "heightM": 371,
+     "r": 9,
+     "c": 15
+    }
+   ]
+  },
+  {
+   "id": "chicago",
+   "name": "Chicago (Loop)",
+   "sizeKm": 4,
+   "grid": 32,
+   "maxM": 442,
+   "gamma": 0.5,
+   "data": "IiQpMDc6OTYwKCcsLzZET1avVUzhVE0/AAAAAAAAAAAlJSctNDo7OjMrKzU4Nz5LU4BVUVHEUD4AAAAAAAAAADEzMS8wNDc6NjAxPkdMRklSUk/CVVVNOywAAAAAAAAANDo8Njc+QUE/NjU+QkxLQ0pPTk+0WFRKNyYAAAAfLCozP0Q/PEdKTEpDOj5CSEpIR0pPUlh0WVNBKgAAACUxNy86REU7RkhQU1VKPkFFSUlISE1QV11kZVlFOgAXIS82His4PDowMTVNVlRFPj5DR6VJTE1NVGNmX0pCKxQdJSgvMjI1Njc4N0FQUUlBPz5ESVFWVlWiV2FewkeqKSMjJDAyMjEwNjs9OT1ERUNCP0BGUFlakKhMnEZDQTszLSkmMjIyLy4yNz9HSktLSUdKS0lK+YxXVE5GQTs4Mi4sHQA7OS8pLDM3Okpfa2pjvFWnYLFNmU5OTEZDQDsvHx8eHDo7NSwsNTo/QE9haGZiVq1bWFZVUkzEQuc8OSoUExMTOjs4MjA4O0NFtVdgY3pop0dJWaHTUklAPzw4Kx4UAAA5Ojo6Oj9BQklPtlugaGe4UE5UWKTivUGCNzEtKB8AADQ2Ojw8QkVGRFBdYWBgXKtQU6hQTD43OzovJSUoIwAANz5DRUNBRU1VWmBjY2Jcuk9SnVBJNS4qMy4mHCYAAAA2P0dJSUM+kFZhZWJer1zFUlHASkQyFBYVFRQAAAAAADU6Q0dIRkFFT11lr1hZXl9dWFJLRjUgExMTEwAAAAAAMjc9QkNEQ0ZKVWBiVU9dZGdmX09JPS4hExMTAAAAAAA5Ojw+P0BCRUtSVlf/VaVbYGBbkks5KhwTEwAAAAAAAD9AQD4+P0BESlNXVlFWXFxZWKRPRzYlFBMSAAAAAAAAPD8/PTk4PkNJT1NRS09bXFhRUEhDMiQTEwAAAAAAAAAzMzMzMiEbNEVMTUQ5QEpRUU1JRD8oGRMTEwAAAAAAADQ4ODY1NSksPENEQDxHUlNPS0U9OyoVExQAAAAAAAAALzk6OTc2MjE2Ojk0OUVSVFBJRT44HBMTExMAAAAAAAArMzk5ODQxMjc9PTc3QkhMTktIQzwnFxQAAAAAAAAAACwvNDc3Ni4vNT1BQUBAQ0A8S01IRTAcFCEAAAAAAAAAMCwsMDMzLykuMzY8PD49OjU7REJAKxsUICUiFQAAAAA1MikuMDAvLCouMDE0Ojs2OD0/PzslExQkJiUYAAAAADY0LzA0NDAuLSwrKCYuMjE4SFJTU0g0MDUyLCQdABYUMTEuLzM1Mi8uLiwlHRkZIy5CU1dYU0EzOjg1JSEdGRUvLSssMTIyLywuLiwnJRQbJjpOU1ZQRTg3ODQnIiQhGg==",
+   "landmarks": [
+    {
+     "name": "Willis Tower",
+     "heightM": 442,
+     "r": 19,
+     "c": 12
+    },
+    {
+     "name": "Trump International Hotel and Tower",
+     "heightM": 423,
+     "r": 9,
+     "c": 18
+    },
+    {
+     "name": "St. Regis Chicago",
+     "heightM": 363,
+     "r": 11,
+     "c": 24
+    },
+    {
+     "name": "Aon Center",
+     "heightM": 346,
+     "r": 13,
+     "c": 21
+    },
+    {
+     "name": "875 North Michigan Avenue",
+     "heightM": 344,
+     "r": 0,
+     "c": 20
+    },
+    {
+     "name": "Two Prudential Plaza",
+     "heightM": 303,
+     "r": 12,
+     "c": 20
+    },
+    {
+     "name": "311 South Wacker Drive",
+     "heightM": 293,
+     "r": 19,
+     "c": 12
+    },
+    {
+     "name": "Chase Tower",
+     "heightM": 265,
+     "r": 16,
+     "c": 15
+    },
+    {
+     "name": "Water Tower Place",
+     "heightM": 262,
+     "r": 1,
+     "c": 21
+    },
+    {
+     "name": "Aqua",
+     "heightM": 262,
+     "r": 11,
+     "c": 22
+    }
+   ]
+  },
+  {
+   "id": "london",
+   "name": "London (Westminster to the City)",
+   "sizeKm": 6,
+   "grid": 32,
+   "maxM": 306,
+   "gamma": 0.5,
+   "data": "AAAALwAANjk3MTU5PD05MjI8Pjw6Ojo6NzU1NjYzADcAADUzNjU4OjQwMjg6OjMxOTs8Ozw8QEA3NDQzMjQxMgAyOqI8Ozc4NDAAMjMvMzU8PjU5PDxAQTcxMAAxMzIxADQ9PDs4MDQ2MgA2ODUwNDg5Nzo8QUA8NTM0MwAxMTEANDw8Ojs6ADQzNDQ1NDAyMzU5PD5BQENHQjs2NgAwMTE0Ocg5QEA1ADU4NgAzMzAxNzuiQENCR025RTs4MTE1NTQ5Pjs8PTYAMzg2MTY2NjY5QKJFR0ZFTU5LQTY5Nzs2Mzg9Ozg4Njc1NTQxNj4+PD5HT1NTSUtLS5o+OTw7PDMyNjg4N547PDgyLwA1QEA/RUlQVVVKxd2KRURAPT88MzEzODgzND09ODMzMzQ8P0BJmkVCQkRG88RTUkc9PzwzMzQ0NTY8PTs0NTY4OTk/QEVGPj0+PUJItVBPRj06NzQ0NTM2OT08NjQ1NTY4ND0+Nzg6PkNEuEdFR0ZEPTQ0Ni8yNjk5NQAzNjUAAAAAOjgAADY6RklIQ0FGR0ZAOzk4MjE1ODczNDY1AAAzMwA5PEZGQjtESEc/N0BCRklAPzcxADEzMjE0NgAAPEE8NUBDS0tFOzc6PT03NjhCSEA/AAAAAAAAAAAAAACXSj42REVDQDw3N/9JRD04MgA1OzwAAAAAAAAyMjQAN0FDODc2NTY4Ozk5SkxDNzc2MwAAAAAzMgAAMTU5jwA8PTkzOz8/NDU4OTk9PTk4NjU0MgAAMzU1OT4+ODiRADo6MDM5Pj49OTU4ODYzNTg5NzM2NjM2NjY8QkA4MzEAADQAMzQ1PD88NzM2NjU1OTo4Mjc3NTg1Njg4NTU3NAAAMgAwNDI3Ozs4NDIyMzY5OTcwMTEzNjQ4NgAANjs2ADExADEyMTKiRD42MTEzNTY1MTAAADIyNjs3AAA2OzMyNDIANzUxMkNGQDYxMzMzMAAAMQAAADQ4PDkzMDM2ADA1NTU6OTYyPkI+NDI3ODQAAAAwAAAyMzc8OjYzADIyMDU1NTc4NTE1NjQxMUFEOgAAAAAAAAAAADk4NTMAADMzMzU2MTQxAAAAADIzQkY7AAAAAAAAAAAAAAAAAADGNTUyNTczMzEAAAAAADM5OTQAAAAAAAAAAAAvAAAAAME5NjAzNTMAADIxAAAxMzQyAAAAAAAAAAAyNDAAAAAAMzg0MDExMgAyNDQzNjUyMQAAAAAALy8AMTU3AAAAAAA2AAA0NTIwMDM0OkFCPAAAAC8vAAAvMTA2NDcAAAAAMjUAADo6NzIANjZKUUg7Mi8ANgAAAAAxAAAAAAAAAAAyMjQANzo2NQA1AD5PRTw6MDI6Rz4AADEwAA==",
+   "landmarks": [
+    {
+     "name": "The Shard",
+     "heightM": 306,
+     "r": 15,
+     "c": 22
+    },
+    {
+     "name": "22 Bishopsgate",
+     "heightM": 278,
+     "r": 9,
+     "c": 24
+    },
+    {
+     "name": "Heron Tower",
+     "heightM": 230,
+     "r": 8,
+     "c": 24
+    },
+    {
+     "name": "122 Leadenhall Street",
+     "heightM": 225,
+     "r": 9,
+     "c": 24
+    },
+    {
+     "name": "The Scalpel",
+     "heightM": 190,
+     "r": 9,
+     "c": 24
+    },
+    {
+     "name": "BT Tower",
+     "heightM": 189,
+     "r": 5,
+     "c": 3
+    },
+    {
+     "name": "St George Wharf Tower",
+     "heightM": 185,
+     "r": 26,
+     "c": 7
+    },
+    {
+     "name": "Tower 42",
+     "heightM": 183,
+     "r": 8,
+     "c": 23
+    },
+    {
+     "name": "30 St Mary Axe",
+     "heightM": 180,
+     "r": 9,
+     "c": 25
+    },
+    {
+     "name": "One Thames City No. 8",
+     "heightM": 176,
+     "r": 27,
+     "c": 7
+    }
+   ]
+  },
+  {
+   "id": "cologne",
+   "name": "Cologne (around the Cathedral)",
+   "sizeKm": 5,
+   "grid": 32,
+   "maxM": 266,
+   "gamma": 0.5,
+   "data": "LykjKjAxMjU1MDI8QDw7Pzs0MjAxNTo6NzE8PDUwIx0zMCYlLjIxNjk3Nzw/Ozk7Ojg1MjY4ODczMDg5LSgAADk1LTA5PDM2ODY3Ozw5Njc5ODUzNzc1MS4xviUkIAAAPDktNT4/NTQ0MDU4ODU2NzY1NTMyMjEvLjErHhkAHi1EQTg3PD02MzI1Nzc2MTU3NzY1NDEvLy8tLQAAAAAqNEdFPzc0Mzc6OjY3NzQ0OTo4OTk6MywuLSoAAAAjJDQ4R0ZAPDk2O0A/NTU1OT09PDo+QD85LSkjGyAeKC0yNTdCQT49Ojc3OTcwMzQ6Pj08PEJDQjosJBkjJCkpLzU2OT49PT05OTctKC8zNjo8PDujR0dEOisAHycwMDAyODc7NTU6Op44NCMdKC4zNz1CQT1BQT0yAAAbKzExNDU2NjgzNDY5OzUtACExNjI1PUFAOzk4NCgAGx8sMjQ4ODY0NDY4OTv/NCshNb9HRDw5PDw/Pz02ABsiLS82Oz08NzUyOTk6PDwwKDI7SEpIPjw8PEBCPjIAKDY6NzY8PTs2NC47OTs8PTI1PkA/Ozk+QkNCQUI6ACU1QkM/Ozo5MyozMTs5Ozo5NTw+QEA+PT9BQUJDQjgAJDZCQ0BAQUA5Li4uQUQ+OTg+PkFFR0hDRUZDRcRDOAArOkFBQEVHRDozLDZNUUM0OT9AR09PTURMTktIRkc6KTo+nzs7QUI/ODcuO0hNPzI7QEBFS0tJQ05PS0dFRTgAOT4/Nzc6Pj88OTI7PEI5Mz1AP0BBQUBETExIRUNDNwAzmD47PDxJTUY7Njs0MiUyPD4/QEFCQkVISEhHRD02LS88Pj89PEdMRjo4ODkzIjI6PEBCRUZFQ0dLSklFOzo3Lzk/Pz08PT9FQzs0OjEgMTw+P0JEQz49R0xKRDw5OQAwOTo8PDw6RU5LPTY8NyI1Oz9AQ0RBOjpFS0lAOjs9NS42Njo8OzlFT0w/OD4+QCo2PUBDRD89PTpAPjw9P0AxHio2OTk5OD08Pzg3OUFDODY8PUFDQEBAODg5PEBBQTUdJTU3NTQyKyExNjU5SEpCPTw8QENCQkE5Nzg9QkJAPAAoNDo7OTckHjA2NEhHRUE9Q0ZCP0BAPzg6Ojs/QkRCAAA4UFVSQy8AJy4zR0U8PDtDRUE8Oz0+Pzs6Oj1CREI1ADxTVVJGOgAAMjk/PDg6PURCPDg6O0BBPzo8P0FBQTYAAEJJR0E7NC81Oz85Nj21oFE/ODk5P0E/PT1BQ0NANgAAPUFAPjszLzg7QTs1Q2xtWUI4OQA3PkA+PUJERD85AAA2Oz04MTEzMjI4OztATUxFPjo0LjU8Pj08P0JBPDgzAAAyOjY0NTYzMA==",
+   "landmarks": [
+    {
+     "name": "Colonius",
+     "heightM": 266,
+     "r": 11,
+     "c": 4
+    },
+    {
+     "name": "Cologne Cathedral",
+     "heightM": 157,
+     "r": 15,
+     "c": 16
+    },
+    {
+     "name": "Cologne Tower",
+     "heightM": 149,
+     "r": 11,
+     "c": 9
+    },
+    {
+     "name": "Colonia-Haus",
+     "heightM": 147,
+     "r": 2,
+     "c": 26
+    },
+    {
+     "name": "Uni-Center",
+     "heightM": 134,
+     "r": 29,
+     "c": 4
+    },
+    {
+     "name": "Ringturm",
+     "heightM": 109,
+     "r": 8,
+     "c": 16
+    },
+    {
+     "name": "Cologne Judicial Center",
+     "heightM": 105,
+     "r": 29,
+     "c": 5
+    },
+    {
+     "name": "KölnTriangle",
+     "heightM": 103,
+     "r": 16,
+     "c": 22
+    },
+    {
+     "name": "Herkules-Hochhaus",
+     "heightM": 102,
+     "r": 9,
+     "c": 4
+    },
+    {
+     "name": "Lanxess Tower",
+     "heightM": 95,
+     "r": 18,
+     "c": 21
+    }
+   ]
+  },
+  {
+   "id": "paris",
+   "name": "Paris (with La Défense)",
+   "sizeKm": 9,
+   "grid": 32,
+   "maxM": 330,
+   "gamma": 0.5,
+   "data": "MzI0OTs7Mzo2MT09OjI8PTkwNjs4N0M3Nzk7NkNDPUAwMzI6PUVBQjs2Mzs9Njo8ODpBQTozNTVMTjg1Njc7OjQ0NzY3Qz0+NjY1Oj48OkM6PD89ODw8QEtNO0VGPjs3OzY2NC83OzMwMjc8QT09RD85NTMzQkJERjk8R0hEQD06ODk6QENFODg3PD5DQD08NzI8tDdBQUZHQD9HQEJJRUNBRZFCSEdBNzc5OkFANjg8QkFMSz06QEQ9P0U5QkhDlUxKTjhNv1E+QVdFQjs3OkBDQEhIOjM9QTo9Q0lGREE4P09SSJSZwKGsUj9BPDg7QTxAPz9JQTdEskU/RkVKQ0E7Oka+jVuyuMBFQj48Ojc9PUBBRk1BRT9EREQ/QkVGQkJHVVfQosSe1ZU0Ojk3NTk6QUE/RENGR0Q6Qj5CQkRAPDxFRENBS06TWkBCOjg4PDs8PUZCQ0NESj9DRTtCPDIwNTZERDw/nlg7PUA+PTs6OD1DQ0RFRj9GQUBAOj0/KS82Nzo3PU1OOjc2OT9BQUJBwUZIQUJCQT9AREU5Pj4pKi0vNTpBPEE5OTMyPUI/QkJGR0JDRj87Ozo/Pjo+Py4tLDc4ODUxMDw3LSwsMiYnNz5BRUpJRUFEQjo9PT8+Li8xOzs5MygkKScbIQAAKjlBQkFDTklEQkdDQEFBQ0QuMj89NyolACIAAAAaAAAyQUlHQT46PURDPDg/Q0VHRC0yPTwzJh0XGwAAABYWKT1BR0hCPDs8RUY/NzlGSkg6Ly4xMiMiGhYWABcXFxwzR0hFRkM6PD9CQz8/LzlDQEIvLzU0HRkWAAAWFhYXKjVCRUdFPzo7PExMRD0/OTQ9RTQvNDIdGgAAFgAWGBoyOEFISEU/L0FBREM+Nj89NzlHPDEwKh4XFgAWABwZIz85QUVAQD4+/z44Pjw4QUA7QEE3MS0qIAAWFwAAJCYuPD9HSUNBNEQ8NjY9kTxAQUhJQDk2LiwfABcWAAAjJTI9P0FCQjtIRUE7PUBAPDo8Q0NDNTMwLR4nLB0AACItMztEREM8ikhCREU+Qz8/Oj9BQUE1NzAwKDU3MDMsJDE9PUVFOUNhUEZISUdCQD8/Qj5BQjY2MTAzNzZAPTc4PkJCPDtGREZMSUFFSERAQD9AQkA5MUA4MDk7OkE7PUNCQT0+PEdFQEVGRUJIQUBFS8tFPz4nRTs6QD84R0A/REJIRT1CO0tDRkZDQz1GTFVkTzk+PhsmHz9APD5HP0A7QUhFO0RAT0k+RENBRkpOU2ZROD8+FhcaPkJCPj0+Pj4+P0Q+PFZORkdIS0tOSkc9Qj86PT8AAB49RkVEOj9BP0A9SIw8WU68SEhMS09JQkZCRDo7Pg==",
+   "landmarks": [
+    {
+     "name": "Eiffel Tower",
+     "heightM": 330,
+     "r": 21,
+     "c": 21
+    },
+    {
+     "name": "Tour First",
+     "heightM": 231,
+     "r": 9,
+     "c": 9
+    },
+    {
+     "name": "Tour Hekla",
+     "heightM": 220,
+     "r": 9,
+     "c": 5
+    },
+    {
+     "name": "Montparnasse Tower",
+     "heightM": 209,
+     "r": 27,
+     "c": 28
+    },
+    {
+     "name": "Tour Majunga",
+     "heightM": 194,
+     "r": 9,
+     "c": 7
+    },
+    {
+     "name": "Hyatt Regency Paris Etoile",
+     "heightM": 190,
+     "r": 12,
+     "c": 18
+    },
+    {
+     "name": "Tour Total",
+     "heightM": 187,
+     "r": 7,
+     "c": 7
+    },
+    {
+     "name": "Tours Odyssey",
+     "heightM": 187,
+     "r": 8,
+     "c": 9
+    },
+    {
+     "name": "Tour Shape",
+     "heightM": 185,
+     "r": 6,
+     "c": 6
+    },
+    {
+     "name": "Tour Granite",
+     "heightM": 184,
+     "r": 8,
+     "c": 4
+    }
+   ]
+  }
+ ]
+}

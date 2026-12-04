@@ -15,6 +15,7 @@ import { buildTiles, tileLayout, type TileLayout } from './core/tiles';
 import { createZip } from './core/zip';
 import { randomSeed } from './core/rng';
 import { buildWifi, parseWifi, type WifiSecurity } from './core/wifi';
+import { CITY_DATA_ATTRIBUTION, CITY_STYLES, findCityStyle } from './core/cityStyles';
 import { Viewer } from './ui/viewer';
 import { decodeQrFromBlob } from './ui/image';
 
@@ -176,7 +177,7 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
   let lastError: unknown;
   for (const ecl of levels) {
     try {
-      const model = buildModel(text, ecl, params, state.width);
+      const model = capForCityStyle(buildModel(text, ecl, params, state.width), text, ecl, notes);
       if (ecl !== state.ecl) {
         notes.push(`Robustness lowered to ${ECL_NAME[ecl]} so the content fits.`);
         state.ecl = ecl;
@@ -189,6 +190,23 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
   }
   throw lastError;
 }
+
+/** Real-city styles stay within the slender-tower limit (SPEC F22) so they never show a print warning. */
+const CITY_STYLE_MAX_RATIO = 4;
+
+function capForCityStyle(model: Model, text: string, ecl: ErrorCorrection, notes: string[]): Model {
+  const p = model.params;
+  if (!findCityStyle(p.cityStyle)) return model;
+  const L = p.layerHeight;
+  const cap = Math.floor((CITY_STYLE_MAX_RATIO * p.moduleSize) / L + 1e-6) * L;
+  if (p.maxHeight <= cap + 1e-9) return model;
+  const capped = buildModel(text, ecl, normalizeParams({ ...p, maxHeight: Math.max(p.minHeight, cap) }), state.width);
+  notes.push(`Towers kept at or below ${+capped.params.maxHeight.toFixed(2)} mm (${CITY_STYLE_MAX_RATIO}× the square size) so the city prints and scans well.`);
+  return capped;
+}
+
+/** Last model a real-city style auto-fixed, so a fix that only improves things does not loop. */
+let lastAutoFixKey = '';
 
 function regenerate(refit: boolean, okMessage = '') {
   const notes: string[] = [];
@@ -205,7 +223,8 @@ function regenerate(refit: boolean, okMessage = '') {
   state.model = model;
   state.tiles = tiles;
   const { meshes, params, qr, city } = model;
-  const note = snapNote(state.params, params);
+  // A city-style height cap is explained by its own note, not as layer snapping.
+  const note = snapNote(findCityStyle(params.cityStyle) ? { ...state.params, maxHeight: params.maxHeight } : state.params, params);
   if (note) notes.push(note);
   if (Math.abs(meshes.footprint - state.width) > 0.05) {
     notes.push(
@@ -241,7 +260,15 @@ function regenerate(refit: boolean, okMessage = '') {
       );
     }
     closePhoneTest();
-    setScan(evaluate(model));
+    const result = evaluate(model);
+    setScan(result);
+    // With a real-city style, find a layout that scans without the user having to press Fix it.
+    const key = JSON.stringify([model.text, state.width, state.ecl, state.params]);
+    const fixBtn = $('scan').querySelector<HTMLButtonElement>('[data-fix]');
+    if (findCityStyle(params.cityStyle) && result.kind !== 'ok' && fixBtn && !fixing && key !== lastAutoFixKey) {
+      lastAutoFixKey = key;
+      void autoFix(false, fixBtn);
+    }
   } else {
     setScan({ kind: 'pending', html: 'Scan check unavailable (no WebGL).' });
   }
@@ -646,6 +673,28 @@ const qzEl = $<HTMLSelectElement>('quietZoneStyle');
 qzEl.value = state.params.quietZoneStyle;
 qzEl.addEventListener('change', () => {
   state.params = { ...state.params, quietZoneStyle: normalizeParams({ quietZoneStyle: qzEl.value as CityParams['quietZoneStyle'] }).quietZoneStyle };
+  regenerate(false);
+});
+
+const styleEl = $<HTMLSelectElement>('cityStyle');
+for (const s of CITY_STYLES) styleEl.add(new Option(s.name, s.id));
+styleEl.value = state.params.cityStyle;
+function showStyleNote() {
+  const s = findCityStyle(state.params.cityStyle);
+  const note = $('city-style-note');
+  note.hidden = !s;
+  if (s) {
+    const top = s.landmarks.slice(0, 3).map((l) => `${l.name} (${l.heightM} m)`).join(', ');
+    note.textContent = `${s.sizeKm} × ${s.sizeKm} km, north at the top as the code is read. Tallest: ${top}. ` +
+      `Downtown effect and Skyscrapers are not used. ${CITY_DATA_ATTRIBUTION}`;
+  }
+  for (const k of ['downtown', 'skyscraperChance'] as const) $<HTMLInputElement>(`p-${k}`).disabled = !!s;
+}
+showStyleNote();
+styleEl.addEventListener('change', () => {
+  animateNext = true;
+  state.params = { ...state.params, cityStyle: normalizeParams({ cityStyle: styleEl.value }).cityStyle };
+  showStyleNote();
   regenerate(false);
 });
 
