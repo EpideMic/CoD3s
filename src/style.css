@@ -23,10 +23,23 @@ html, body {
   font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/*
+ * Layout: Design (panel) | 3D preview (stage) | Result.
+ * ≥1100px: three columns. 861–1099px: Result sits under the preview.
+ * ≤860px: preview, design, then a Result bar that sticks to the bottom of the screen.
+ */
 .app {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: 360px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'panel stage' 'panel result';
   height: 100vh;
+}
+.panel { grid-area: panel; }
+.stage { grid-area: stage; }
+.result { grid-area: result; }
+@media (min-width: 1100px) {
+  .app { grid-template-columns: 340px minmax(0, 1fr) 320px; grid-template-rows: 100vh; grid-template-areas: 'panel stage result'; }
 }
 
 .panel {
@@ -166,9 +179,9 @@ button.secondary:hover { border-color: var(--accent); }
 }
 
 @media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: 42vh auto; height: auto; }
-  .stage { grid-row: 1; height: 42vh; }
-  .panel { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
+  .app { grid-template-columns: 1fr; grid-template-rows: 42vh auto auto; grid-template-areas: 'stage' 'panel' 'result'; height: auto; }
+  .stage { height: 42vh; }
+  .panel { border-right: 0; border-top: 1px solid var(--line); }
 }
 @media (max-width: 860px) and (pointer: coarse) {
   .gesture-hint { display: block; }
@@ -231,14 +244,17 @@ button.secondary:hover { border-color: var(--accent); }
 .howto summary:hover, .howto[open] summary { color: var(--text); }
 .howto .hint { margin-top: 6px; }
 
+/* Fixed to the window, not the stage: on phones the stage is only 42vh tall and the
+   result bar (z-index 4) sits on top, so the code and the Done button were cut off. */
 .phone-test {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(13, 17, 23, 0.82);
-  z-index: 5;
+  background: rgba(13, 17, 23, 0.92);
+  z-index: 20;
+  overflow-y: auto;
 }
 .phone-card {
   display: flex;
@@ -255,8 +271,59 @@ button.secondary:hover { border-color: var(--accent); }
 }
 .phone-card h3 { margin: 0; font-size: 15px; }
 .phone-card p { margin: 0; color: var(--muted); font-size: 12.5px; }
-.phone-card canvas { width: min(420px, 100%, 55vh); aspect-ratio: 1; height: auto; background: #fff; border-radius: 6px; image-rendering: pixelated; }
+.phone-card canvas { width: min(420px, 100%, 55vh); aspect-ratio: 1; height: auto; background: #000; border-radius: 6px; }
 
 .content-size { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
 .content-size:empty { display: none; }
 .content-size[data-level='warn'] { color: var(--accent); }
+
+/* ---- Result area --------------------------------------------------------- */
+.result {
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  overflow-y: auto;
+  max-height: 45vh;
+  padding: 16px 18px 24px;
+}
+@media (min-width: 1100px) {
+  .result { border-top: 0; border-left: 1px solid var(--line); max-height: none; }
+}
+.result > h2 { margin: 2px 0 12px; }
+.result .message { min-height: 0; margin: 8px 0 0; }
+.result .message:empty { display: none; }
+.result-detail { margin-top: 4px; }
+.result-compact { display: none; }
+
+@media (max-width: 860px) {
+  /* A compact bar in normal flow that sticks to the bottom; it never covers the end of the page. */
+  .result {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    max-height: none;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+  }
+  .result > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .result:not([data-expanded]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; }
+  .result:not([data-expanded]) .scan { padding: 6px 10px; }
+  .result:not([data-expanded]) .scan .sub,
+  .result:not([data-expanded]) .scan .issues,
+  .result:not([data-expanded]) .scan .fix-note,
+  .result:not([data-expanded]) .scan .scan-actions,
+  .result:not([data-expanded]) .result-detail { display: none; }
+  .result:not([data-expanded]) .message { grid-column: 1 / -1; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result:not([data-expanded]) .message:not([data-kind='error']):not([data-kind='ok']) { display: none; }
+  .result[data-expanded] { max-height: 75vh; overflow-y: auto; }
+  .result-compact { display: flex; gap: 6px; }
+  .result[data-expanded] .result-compact { margin-top: 10px; justify-content: flex-end; }
+  /* Expanded, the full card and downloads are visible: the bar's shortcut would only repeat them. */
+  .result[data-expanded] #result-primary { display: none; }
+  .result-compact button { padding: 7px 10px; }
+  .result-compact button:disabled { opacity: 0.5; cursor: not-allowed; filter: none; }
+  /* While typing on a phone, let the bar scroll away instead of sitting on top of the keyboard. */
+  .app:has(.panel input:focus, .panel textarea:focus) .result { position: static; }
+}
+
+/* Fields named in an error message. */
+[aria-invalid='true'] { border-color: var(--err) !important; box-shadow: 0 0 0 1px var(--err); }

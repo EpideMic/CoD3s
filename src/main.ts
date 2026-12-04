@@ -94,22 +94,28 @@ function setMessage(text: string, kind: 'info' | 'error' | 'ok' = 'info') {
 function buildSliders(container: HTMLElement, defs: SliderDef[]) {
   for (const d of defs) {
     const r = RANGES[d.key];
-    const wrap = document.createElement('label');
+    // The label names the slider itself; the visible value is mirrored into aria-valuetext
+    // instead of a live <output>, so screen readers read "Max building height, 8.96 mm"
+    // without announcing every step while dragging.
+    const id = `p-${d.key}`;
+    const wrap = document.createElement('div');
     wrap.className = 'slider';
     wrap.innerHTML =
-      `<span class="slider-head"><span>${d.label}</span><output></output></span>` +
-      (d.hint ? `<span class="slider-hint">${d.hint}</span>` : '');
+      `<span class="slider-head"><label for="${id}">${d.label}</label><output aria-hidden="true"></output></span>` +
+      (d.hint ? `<span class="slider-hint" id="${id}-hint">${d.hint}</span>` : '');
     const input = document.createElement('input');
     input.type = 'range';
-    input.id = `p-${d.key}`;
+    input.id = id;
     input.min = String(r.min);
     input.max = String(r.max);
     input.step = String(r.step);
     input.value = String(state.params[d.key]);
+    if (d.hint) input.setAttribute('aria-describedby', `${id}-hint`);
     const out = wrap.querySelector('output')!;
     const show = () => {
       const v = Number(input.value);
       out.textContent = d.format ? d.format(v) : `${+v.toFixed(2)}${d.unit ? ' ' + d.unit : ''}`;
+      input.setAttribute('aria-valuetext', out.textContent);
     };
     show();
     input.addEventListener('input', () => {
@@ -135,6 +141,9 @@ function syncSlider(key: NumKey, value: number) {
 /** Let the buildings rise when the next model appears (first load, new layout, new upload). */
 let animateNext = true;
 
+/** Whether the user has typed into (or uploaded) the Wi-Fi fields; until then nothing is flagged. */
+let wifiTouched = false;
+
 let timer: number | undefined;
 function schedule(delay = 120) {
   window.clearTimeout(timer);
@@ -159,16 +168,92 @@ function currentContent(): string {
  * Mark the scan result and downloads as belonging to an outdated model, and say why:
  * either a rebuild is on its way or the input has to be fixed first.
  */
-function markStale(reason: 'updating' | 'invalid' = 'updating') {
+function markStale(reason: 'updating' | 'invalid' | 'incomplete' = 'updating') {
   const el = $('scan');
   el.classList.add('stale');
   el.dataset.state = 'stale';
-  el.dataset.note = reason === 'updating' ? 'Updating preview…' : 'Waiting for valid input';
+  el.dataset.note = reason === 'updating' ? 'Updating preview…' : reason === 'invalid' ? 'Waiting for valid input' : 'Waiting for the Wi-Fi details';
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
   const note = $('dl-note');
   note.hidden = false;
   note.textContent =
-    reason === 'updating' ? 'Downloads unlock as soon as the preview is up to date.' : 'Fix the message in section 1 to unlock the downloads.';
+    reason === 'updating'
+      ? 'Downloads unlock as soon as the preview is up to date.'
+      : reason === 'invalid'
+        ? 'Fix the highlighted input to unlock the downloads.'
+        : 'Downloads unlock once the Wi-Fi details are filled in.';
+  $('result').dataset.reason = reason;
+  syncResult();
+}
+
+/**
+ * The visible input(s) an error message is about, so they can be marked invalid. In Wi-Fi
+ * mode a content error (e.g. "too big") is about the Wi-Fi fields, never the hidden textarea.
+ */
+function fieldsFor(message: string): HTMLElement[] {
+  if (/network name/i.test(message)) return [$('wifi-ssid')];
+  if (/Wi-Fi password/i.test(message)) return [$('wifi-pass')];
+  if (/print size|printer bed/i.test(message)) return [$('max-print')];
+  if (state.mode === 'wifi') {
+    // Too much data: whichever of the two is long is the one to shorten.
+    const ssid = $<HTMLInputElement>('wifi-ssid');
+    const pass = $<HTMLInputElement>('wifi-pass');
+    return pass.value.length >= ssid.value.length ? [pass] : [ssid];
+  }
+  return [$('text')];
+}
+
+function setInvalid(...fields: HTMLElement[]) {
+  for (const el of document.querySelectorAll('[aria-invalid="true"]')) {
+    el.removeAttribute('aria-invalid');
+    el.setAttribute('aria-describedby', (el.getAttribute('aria-describedby') ?? '').replace(/\s*message\b/, '').trim());
+  }
+  for (const field of fields) {
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', `${field.getAttribute('aria-describedby') ?? ''} message`.trim());
+  }
+}
+
+/**
+ * Mirror the verdict onto the Result area: its state, and on phones the compact bar's one
+ * primary action (Download when it scans, Fix it when it doesn't, Cancel while fixing).
+ */
+function syncResult() {
+  const result = $('result');
+  const scanState = $('scan').dataset.state ?? 'pending';
+  result.dataset.state = fixing ? 'fixing' : scanState;
+  const primary = $<HTMLButtonElement>('result-primary');
+  const tiled = (state.tiles?.perAxis ?? 1) > 1;
+  primary.hidden = false;
+  primary.disabled = false;
+  primary.dataset.action = '';
+  if (fixing) {
+    primary.textContent = fixProgress ? `Cancel (layout ${fixProgress})` : 'Cancel';
+    primary.dataset.action = 'cancel';
+  } else if (scanState === 'stale') {
+    if (result.dataset.reason !== 'updating') primary.hidden = true;
+    primary.textContent = 'Updating…';
+    primary.disabled = true;
+  } else if (scanState === 'warn' || scanState === 'fail') {
+    primary.innerHTML = '<span aria-hidden="true">🛠</span> Fix it';
+    primary.dataset.action = 'fix';
+  } else if (scanState === 'ok' || (scanState === 'pending' && state.model)) {
+    primary.innerHTML = `<span aria-hidden="true">⬇</span> ${tiled ? 'Tiles · ZIP' : 'Download STL'}`;
+    primary.dataset.action = tiled ? 'tiles' : 'city';
+  } else {
+    primary.textContent = 'Checking…';
+    primary.disabled = true;
+  }
+}
+
+function setResultExpanded(open: boolean) {
+  const result = $('result');
+  const toggle = $('result-toggle');
+  if (open) result.dataset.expanded = '';
+  else delete result.dataset.expanded;
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.textContent = open ? 'Hide details' : 'Details';
+  if (open) $('scan').querySelector<HTMLElement>('.verdict')?.focus();
 }
 
 /** Build with the chosen EC level, falling back to lower levels if the content does not fit. */
@@ -208,18 +293,38 @@ function capForCityStyle(model: Model, text: string, ecl: ErrorCorrection, notes
 /** Last model a real-city style auto-fixed, so a fix that only improves things does not loop. */
 let lastAutoFixKey = '';
 
+/** Size fields whose typed value is out of range, with the message to show for them. */
+const badSize = new Map<HTMLInputElement, string>();
+
 function regenerate(refit: boolean, okMessage = '') {
   const notes: string[] = [];
   let model: Model;
   let tiles: TileLayout;
+  const [bad] = badSize;
+  if (bad) {
+    setMessage(bad[1], 'error');
+    setInvalid(bad[0]);
+    markStale('invalid');
+    return;
+  }
   try {
     model = buildWithFallback(currentContent(), notes);
     tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
   } catch (e) {
-    setMessage(e instanceof Error ? e.message : String(e), 'error');
+    const msg = e instanceof Error ? e.message : String(e);
+    if (state.mode === 'wifi' && !wifiTouched) {
+      // A fresh, empty Wi-Fi form is not a mistake yet: ask for the details, flag nothing.
+      setMessage('Enter the network name and password to build the Wi-Fi code.');
+      setInvalid();
+      markStale('incomplete');
+      return;
+    }
+    setMessage(msg, 'error');
+    setInvalid(...fieldsFor(msg));
     markStale('invalid');
     return;
   }
+  setInvalid();
   state.model = model;
   state.tiles = tiles;
   const { meshes, params, qr, city } = model;
@@ -293,9 +398,12 @@ function regenerate(refit: boolean, okMessage = '') {
   const list = (rows: [string, string][]) => rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('stats-key').innerHTML = list(keyStats);
   $('stats-more').innerHTML = list(moreStats);
-  $('dl-city-hint').innerHTML = tiled
-    ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
-    : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`;
+  $('dl-city-hint').innerHTML =
+    ($('scan').dataset.state === 'fail' ? "<b>Not recommended: this model won't scan.</b> " : '') +
+    (tiled
+      ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
+      : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`);
+  syncResult();
   $('print-hint').innerHTML =
     `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
     `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +
@@ -344,7 +452,9 @@ function setScan({ kind, html }: ScanResult) {
   el.className = `scan ${kind}`;
   el.dataset.state = kind;
   el.innerHTML = `<div class="scan-body">${html}</div>`;
+  el.querySelector('.verdict')?.setAttribute('tabindex', '-1');
   announceScan(kind, el.textContent ?? '');
+  syncResult();
 }
 
 const SCAN_ANNOUNCEMENT: Record<Exclude<ScanResult['kind'], 'pending'>, string> = {
@@ -449,15 +559,20 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  */
 let fixing = false;
 let fixCancelled = false;
+/** "n/N" while Fix it searches, for the compact bar. */
+let fixProgress = '';
 
 async function autoFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   if (fixing) return;
   fixing = true;
   fixCancelled = false;
+  syncResult();
   try {
     await searchFix(keepTowers, clicked);
   } finally {
     fixing = false;
+    fixProgress = '';
+    syncResult();
   }
 }
 
@@ -476,10 +591,14 @@ async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
     return;
   }
   for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('.scan-actions button')) btn.disabled = true;
-  clicked.closest('.scan-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="secondary fix" data-cancel>Cancel</button>');
+  $('scan').querySelector('.scan-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="secondary fix" data-cancel>Cancel</button>');
   const maxTries = keepTowers ? FIX_KEEP_TOWERS_TRIES : FIX_MAX_TRIES;
   const progress = (n: number, height: number) => {
-    clicked.textContent = `Trying layout ${n}/${maxTries} · towers ≤ ${+height.toFixed(2)} mm…`;
+    const label = `Trying layout ${n}/${maxTries} · towers ≤ ${+height.toFixed(2)} mm…`;
+    const inCard = clicked.closest('#scan') ? clicked : $('scan').querySelector<HTMLButtonElement>('[data-fix]');
+    if (inCard) inCard.textContent = label;
+    fixProgress = `${n}/${maxTries}`;
+    syncResult();
   };
   let tries = 0;
   let found: CityParams | undefined;
@@ -519,7 +638,9 @@ async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   $<HTMLInputElement>('seed').value = pick.seed;
   const maxEl = $<HTMLInputElement>('p-maxHeight');
   maxEl.value = String(pick.maxHeight);
-  maxEl.parentElement!.querySelector('output')!.textContent = `${+pick.maxHeight.toFixed(2)} mm`;
+  const maxText = `${+pick.maxHeight.toFixed(2)} mm`;
+  maxEl.parentElement!.querySelector('output')!.textContent = maxText;
+  maxEl.setAttribute('aria-valuetext', maxText);
   const lowered = pick.maxHeight < maxHeight - 1e-9;
   regenerate(
     false,
@@ -530,16 +651,15 @@ async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
 
 let phoneTestOpener: HTMLElement | undefined;
 
-/** Show the city exactly from above, flat and unlit, so a real phone can scan it off the screen. */
+/** Show the 3D city as a still picture from exactly above, so a real phone can scan it off the screen. */
 function openPhoneTest(opener: HTMLElement) {
   const m = state.model;
-  if (!m || !viewer) return;
-  const { img, size } = viewer.renderTop(m.meshes.combined, m.params.baseThickness, m.meshes.footprint, m.city.size);
-  const canvas = $<HTMLCanvasElement>('phone-canvas');
-  canvas.width = canvas.height = size;
-  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img), size, size), 0, 0);
+  // A still picture of the real 3D model from straight above: upright, no tilt, and
+  // nothing to drag, so the phone sees exactly what it would see over the print.
+  if (!m || !viewer || !viewer.drawTopView($<HTMLCanvasElement>('phone-canvas'), PHONE_DISTANCE)) return;
   phoneTestOpener = opener;
   $('phone-test').hidden = false;
+  setBehindDialogInert(true);
   $('phone-test-close').focus();
 }
 
@@ -547,9 +667,28 @@ function closePhoneTest() {
   const el = $('phone-test');
   if (el.hidden) return;
   el.hidden = true;
+  setBehindDialogInert(false);
   if (phoneTestOpener?.isConnected) phoneTestOpener.focus();
   phoneTestOpener = undefined;
 }
+
+/** The phone test is modal: everything behind it is taken out of focus and the a11y tree. */
+function setBehindDialogInert(on: boolean) {
+  for (const el of document.querySelectorAll<HTMLElement>('.panel, #result, .stage > :not(#phone-test)')) el.inert = on;
+}
+
+/** Keep Tab / Shift+Tab inside the open phone test dialog. */
+function trapDialogFocus(e: KeyboardEvent) {
+  const dialog = $('phone-test');
+  if (e.key !== 'Tab' || dialog.hidden) return;
+  const items = [...dialog.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')];
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
+  e.preventDefault();
+  items[next].focus();
+}
+document.addEventListener('keydown', trapDialogFocus);
 
 function save(data: BlobPart, type: string, name: string) {
   const blob = new Blob([data], { type });
@@ -619,10 +758,15 @@ async function handleImage(blob: Blob) {
       $<HTMLInputElement>('wifi-pass').value = wifi.password;
       $<HTMLSelectElement>('wifi-sec').value = wifi.security;
       $<HTMLInputElement>('wifi-hidden').checked = wifi.hidden;
+      wifiTouched = true;
     }
     setMode(wifi ? 'wifi' : 'text');
-    state.text = res.text;
-    $<HTMLTextAreaElement>('text').value = res.text;
+    // A Wi-Fi payload goes only into the Wi-Fi fields (password masked); copying it into the
+    // Link / text box would show the password in plain text after a tab switch.
+    if (!wifi) {
+      state.text = res.text;
+      $<HTMLTextAreaElement>('text').value = res.text;
+    }
     animateNext = true;
     regenerate(true, 'QR code decoded ✓ The model uses a freshly generated code with the same content.');
   } catch (e) {
@@ -649,6 +793,7 @@ for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]'
 }
 for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
   $(id).addEventListener(id === 'wifi-ssid' || id === 'wifi-pass' ? 'input' : 'change', () => {
+    wifiTouched = true;
     markStale();
     schedule(350);
   });
@@ -754,13 +899,26 @@ $('scan').addEventListener('click', (e) => {
   else if (target.closest('[data-fix-layouts]')) void autoFix(true, target.closest('button')!);
   else if (target.closest('[data-fix]')) void autoFix(false, target.closest('button')!);
 });
-for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
+for (const [id, key, label] of [
+  ['width', 'width', 'Model width'],
+  ['max-print', 'maxPrint', 'Printer bed size'],
+] as const) {
   const el = $<HTMLInputElement>(id);
   el.value = String(state[key]);
   el.addEventListener('input', () => {
+    if (!el.value) return; // still typing
     const v = Number(el.value);
-    if (!el.value || !Number.isFinite(v) || v < Number(el.min)) return; // wait for a usable value
-    state[key] = Math.min(Number(el.max), v);
+    const min = Number(el.min);
+    const max = Number(el.max);
+    if (!Number.isFinite(v) || v < min || v > max) {
+      // Don't silently keep building with the old value while the field shows another one.
+      badSize.set(el, `${label} must be between ${min} and ${max} mm.`);
+      markStale();
+      schedule(300);
+      return;
+    }
+    badSize.delete(el);
+    state[key] = v;
     syncPresets();
     markStale();
     schedule(300);
@@ -773,6 +931,7 @@ function syncPresets() {
 for (const b of presets) {
   b.addEventListener('click', () => {
     state.width = Number(b.dataset.width);
+    badSize.delete($<HTMLInputElement>('width'));
     $<HTMLInputElement>('width').value = String(state.width);
     syncPresets();
     regenerate(false);
@@ -785,7 +944,21 @@ $('view-perspective').addEventListener('click', () => viewer?.view('perspective'
 $('view-top').addEventListener('click', () => viewer?.view('top'));
 $('phone-test-close').addEventListener('click', closePhoneTest);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closePhoneTest();
+  if (e.key !== 'Escape') return;
+  if (!$('phone-test').hidden) closePhoneTest();
+  else if ($('result').dataset.expanded !== undefined) {
+    setResultExpanded(false);
+    $('result-toggle').focus();
+  }
+});
+$('result-toggle').addEventListener('click', () => setResultExpanded($('result').dataset.expanded === undefined));
+$('result-primary').addEventListener('click', () => {
+  const primary = $<HTMLButtonElement>('result-primary');
+  const action = primary.dataset.action;
+  if (action === 'cancel') fixCancelled = true;
+  else if (action === 'fix') void autoFix(false, primary);
+  else if (action === 'tiles') $('dl-tiles').click();
+  else if (action === 'city') $('dl-city').click();
 });
 if (viewer) {
   viewer.onViewChange = (kind) => {
