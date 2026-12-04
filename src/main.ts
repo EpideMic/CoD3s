@@ -245,19 +245,27 @@ function regenerate(refit: boolean, okMessage = '') {
 
   const layer = Math.round(params.baseThickness / params.layerHeight) + 1;
   const zTop = (params.baseThickness + params.layerHeight).toFixed(2);
-  const stats: [string, string][] = [
+  // What a maker needs to decide and print; everything else stays under "Technical details".
+  const keyStats: [string, string][] = [
+    ['Footprint', `${meshes.footprint.toFixed(1)} × ${meshes.footprint.toFixed(1)} mm`],
+    ['Height', `${meshes.height.toFixed(2)} mm`],
+    ['Print pieces', tiled ? `${tiles.perAxis} × ${tiles.perAxis} tiles, ≤ ${tiles.maxEdge.toFixed(1)} mm each` : '1'],
+    ['Colour change', `layer ${layer} (Z = ${zTop} mm)`],
+  ];
+  const moreStats: [string, string][] = [
     ['QR code', `version ${qr.version} · ${ECL_NAME[qr.errorCorrection]} robustness`],
     ['Squares', `${qr.size} + 2×${params.quietZone} border = ${city.size} per side`],
-    ['Footprint', `${meshes.footprint.toFixed(1)} × ${meshes.footprint.toFixed(1)} mm`],
     ['Square size', `${params.moduleSize.toFixed(2)} mm`],
-    ['Print pieces', tiled ? `${tiles.perAxis} × ${tiles.perAxis} tiles, ≤ ${tiles.maxEdge.toFixed(1)} mm each` : '1'],
-    ['Height', `${meshes.height.toFixed(2)} mm`],
     ['Buildings', `${city.blocks.length}`],
     ['Triangles', meshes.combined.triangleCount.toLocaleString('en-US')],
     ['STL size', `${(stlByteLength(meshes.combined.triangleCount) / 1048576).toFixed(2)} MB`],
-    ['Colour change', `layer ${layer} (Z = ${zTop} mm)`],
   ];
-  $('stats').innerHTML = stats.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  const list = (rows: [string, string][]) => rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('stats-key').innerHTML = list(keyStats);
+  $('stats-more').innerHTML = list(moreStats);
+  $('dl-city-hint').innerHTML = tiled
+    ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
+    : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`;
   $('print-hint').innerHTML =
     `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
     `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +

@@ -197,6 +197,14 @@ button.secondary:hover { border-color: var(--accent); }
   color: var(--accent);
 }
 .dl-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+.dl-caption { margin: -2px 0 0; font-size: 12.5px; color: var(--muted); }
+.dl-caption b { color: var(--text); }
+.dl-group { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.dl-group .dl-caption { margin: 0; }
+.tech { margin: -4px 0 12px; }
+.tech > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.tech > summary:hover, .tech[open] > summary { color: var(--text); }
+.tech .stats { margin: 6px 0 0; }
 
 .scan .verdict { font-weight: 700; font-size: 14px; }
 .scan.ok .verdict { color: var(--ok); }

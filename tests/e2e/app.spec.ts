@@ -33,7 +33,11 @@ test.beforeEach(async ({ page }) => {
 test('default model renders and is scannable', async ({ page }) => {
   await expect(page.locator('#scan-text')).toHaveText('https://example.com');
   await expect(page.locator('#stats')).toContainText('99.0 × 99.0 mm');
-  await expect(page.locator('#stats')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
+  await expect(page.locator('#stats-key')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
+  await expect(page.locator('#dl-city-hint')).toContainText('layer 13');
+  // Only the key facts are visible up front; the rest is under "Technical details".
+  await expect(page.locator('#stats-key dt')).toHaveText(['Footprint', 'Height', 'Print pieces', 'Colour change']);
+  await expect(page.locator('#stats-more')).toContainText('Triangles');
   await expect(page.locator('#dl-tiles')).toBeHidden();
 });
 
