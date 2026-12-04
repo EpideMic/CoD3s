@@ -127,10 +127,12 @@ test('invalid content marks the result stale and disables downloads', async ({ p
   await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'stale');
   await expect(page.locator('#dl-city')).toBeDisabled();
+  await expect(page.locator('#dl-note')).toContainText('Fix the message');
   await page.fill('#text', 'back again');
   await expect(page.locator('#scan-text')).toHaveText('back again');
   await expect(page.locator('#dl-city')).toBeEnabled();
   await expect(page.locator('#message')).toHaveText('');
+  await expect(page.locator('#dl-note')).toBeHidden();
 });
 
 test('a model larger than the printer is split into tiles and downloaded as a ZIP', async ({ page }) => {
@@ -163,4 +165,19 @@ test('Fix it resolves a phone-scan warning', async ({ page }) => {
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok', { timeout: 60_000 });
   await expect(page.locator('#message')).toContainText('Fixed ✓');
   expect(Number(await page.locator('#p-maxHeight').inputValue())).toBeLessThanOrEqual(40);
+});
+
+test('Fix it shows progress and can be cancelled without changing anything', async ({ page }) => {
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  // Start and cancel in the same task: the search checks for Cancel before its first try.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('[data-fix]')!.click();
+    document.querySelector<HTMLButtonElement>('[data-cancel]')!.click();
+  });
+  await expect(page.locator('#message')).toHaveText('Fix it cancelled. Nothing was changed.');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await expect(page.locator('#seed')).toHaveValue('w9ajsn');
+  await expect(page.locator('[data-cancel]')).toHaveCount(0);
 });

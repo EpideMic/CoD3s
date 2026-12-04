@@ -185,9 +185,18 @@ button.secondary:hover { border-color: var(--accent); }
 .slider-hint { margin-top: -2px; }
 .hint { margin: 0 0 8px; }
 .downloads button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
-.scan.stale { opacity: 0.55; }
+.scan.stale .scan-body { opacity: 0.5; }
+.scan.stale::before {
+  content: attr(data-note);
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.dl-note { margin: 0; font-size: 12.5px; color: var(--muted); }
 
-.scan .fix { margin-top: 8px; }
+.scan .fix { margin-top: 8px; white-space: normal; text-align: left; }
 
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .presets button { padding: 4px 10px; font-size: 12px; border-radius: 999px; }

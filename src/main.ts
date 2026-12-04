@@ -149,12 +149,20 @@ function currentContent(): string {
   return state.text;
 }
 
-/** Mark the scan result and downloads as belonging to an outdated model. */
-function markStale() {
+/**
+ * Mark the scan result and downloads as belonging to an outdated model, and say why:
+ * either a rebuild is on its way or the input has to be fixed first.
+ */
+function markStale(reason: 'updating' | 'invalid' = 'updating') {
   const el = $('scan');
   el.classList.add('stale');
   el.dataset.state = 'stale';
+  el.dataset.note = reason === 'updating' ? 'Updating preview…' : 'Waiting for valid input';
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
+  const note = $('dl-note');
+  note.hidden = false;
+  note.textContent =
+    reason === 'updating' ? 'Downloads unlock as soon as the preview is up to date.' : 'Fix the message in section 1 to unlock the downloads.';
 }
 
 /** Build with the chosen EC level, falling back to lower levels if the content does not fit. */
@@ -186,7 +194,7 @@ function regenerate(refit: boolean, okMessage = '') {
     tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
   } catch (e) {
     setMessage(e instanceof Error ? e.message : String(e), 'error');
-    markStale();
+    markStale('invalid');
     return;
   }
   state.model = model;
@@ -211,6 +219,7 @@ function regenerate(refit: boolean, okMessage = '') {
       : 'Fits your printer in one piece.');
   setMessage([okMessage, ...notes].filter(Boolean).join(' '), okMessage ? 'ok' : 'info');
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = false;
+  $('dl-note').hidden = true;
 
   if (viewer) {
     viewer.setModel(meshes.combined, params.baseThickness, meshes.footprint, meshes.height, refit);
@@ -269,7 +278,7 @@ function setScan({ kind, html }: ScanResult) {
   const el = $('scan');
   el.className = `scan ${kind}`;
   el.dataset.state = kind;
-  el.innerHTML = html;
+  el.innerHTML = `<div class="scan-body">${html}</div>`;
 }
 
 function escapeHtml(s: string) {
@@ -318,7 +327,21 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  * Search for a variant that passes both scan checks (SPEC F20a): first new seeds at the
  * current max height, then progressively lower max heights. Stops if the user changes input.
  */
+let fixing = false;
+let fixCancelled = false;
+
 async function autoFix() {
+  if (fixing) return;
+  fixing = true;
+  fixCancelled = false;
+  try {
+    await searchFix();
+  } finally {
+    fixing = false;
+  }
+}
+
+async function searchFix() {
   const start = state.model;
   if (!start || !viewer) return;
   const startParams = state.params;
@@ -326,16 +349,20 @@ async function autoFix() {
   const startWidth = state.width;
   const startedFailing = $('scan').dataset.state === 'fail';
   const { minHeight, maxHeight } = start.params;
-  for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('[data-fix]')) {
-    btn.disabled = true;
-    btn.textContent = 'Searching…';
-  }
   let content: string;
   try {
     content = currentContent();
   } catch {
     return;
   }
+  const buttons = [...$('scan').querySelectorAll<HTMLButtonElement>('[data-fix]')];
+  for (const btn of buttons) {
+    btn.disabled = true;
+    btn.insertAdjacentHTML('afterend', ' <button type="button" class="secondary fix" data-cancel>Cancel</button>');
+  }
+  const progress = (n: number, height: number) => {
+    for (const btn of buttons) btn.textContent = `Trying layout ${n}/${FIX_MAX_TRIES} · towers ≤ ${+height.toFixed(2)} mm…`;
+  };
   let tries = 0;
   let found: CityParams | undefined;
   let fallback: CityParams | undefined; // a "warn" variant when starting from a failure
@@ -344,7 +371,13 @@ async function autoFix() {
     for (let k = 0; k < FIX_SEEDS && tries < FIX_MAX_TRIES && !found; k++, tries++) {
       await nextFrame();
       if (state.params !== startParams || state.text !== startText || state.width !== startWidth) return;
+      if (fixCancelled) {
+        setScan(evaluate(start));
+        setMessage('Fix it cancelled. Nothing was changed.');
+        return;
+      }
       const candidate = normalizeParams({ ...startParams, maxHeight: h, seed: randomSeed() });
+      progress(tries + 1, candidate.maxHeight);
       const r = evaluate(buildWithFallback(content, [], candidate));
       if (r.kind === 'ok') found = candidate;
       else if (r.kind === 'warn') fallback ??= candidate;
@@ -544,7 +577,9 @@ document.addEventListener('paste', (e) => {
 $('dl-city').addEventListener('click', () => download('city'));
 $('dl-tiles').addEventListener('click', downloadTiles);
 $('scan').addEventListener('click', (e) => {
-  if ((e.target as HTMLElement).closest('[data-fix]')) void autoFix();
+  const target = e.target as HTMLElement;
+  if (target.closest('[data-cancel]')) fixCancelled = true;
+  else if (target.closest('[data-fix]')) void autoFix();
 });
 for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
   const el = $<HTMLInputElement>(id);
