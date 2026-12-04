@@ -31,7 +31,7 @@
           </div>
           <label class="field" id="text-field">
             <span>Content</span>
-            <textarea id="text" rows="2" spellcheck="false" placeholder="https://your-site.com"></textarea>
+            <textarea id="text" rows="2" spellcheck="false" placeholder="https://your-site.com" aria-describedby="content-size"></textarea>
           </label>
           <div id="wifi-fields" hidden>
             <label class="field"><span>Network name (SSID)</span><input id="wifi-ssid" type="text" spellcheck="false" autocomplete="off" /></label>
@@ -55,6 +55,7 @@
               <label class="check"><input id="wifi-hidden" type="checkbox" /> Hidden</label>
             </div>
           </div>
+          <p id="content-size" class="content-size"></p>
           <details class="advanced">
             <summary>Advanced: robustness</summary>
             <label class="field">

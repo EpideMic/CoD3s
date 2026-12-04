@@ -256,3 +256,7 @@ button.secondary:hover { border-color: var(--accent); }
 .phone-card h3 { margin: 0; font-size: 15px; }
 .phone-card p { margin: 0; color: var(--muted); font-size: 12.5px; }
 .phone-card canvas { width: min(420px, 100%, 55vh); aspect-ratio: 1; height: auto; background: #fff; border-radius: 6px; image-rendering: pixelated; }
+
+.content-size { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+.content-size:empty { display: none; }
+.content-size[data-level='warn'] { color: var(--accent); }

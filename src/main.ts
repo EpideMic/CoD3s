@@ -213,6 +213,9 @@ function regenerate(refit: boolean, okMessage = '') {
         `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
     );
   }
+  const sizeHint = contentSizeHint(qr.version, qr.size, params.moduleSize, model.text);
+  $('content-size').textContent = sizeHint.text;
+  $('content-size').dataset.level = sizeHint.level;
   const tiled = tiles.perAxis > 1;
   $('dl-tiles').hidden = !tiled;
   $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
@@ -278,6 +281,30 @@ function regenerate(refit: boolean, okMessage = '') {
       ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings files per tile plus <i>layout.txt</i>. Row A is the top edge ` +
         `(as the code is read), column 1 the left edge. Print each tile, then glue them edge to edge on a flat surface.`
       : '');
+}
+
+/** QR versions up to this one are small and scan easily; above DENSE_VERSION we warn. */
+const EASY_VERSION = 4;
+const DENSE_VERSION = 7;
+
+/**
+ * Live feedback under the content: how big the code got and, once it gets dense, why and
+ * how to shorten it. Longer content means more, smaller squares, which scan less reliably
+ * and leave less room between towers.
+ */
+function contentSizeHint(version: number, size: number, moduleSize: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
+  const base = `QR version ${version} · ${size}×${size} squares, ${moduleSize.toFixed(1)} mm each at this width.`;
+  if (version <= EASY_VERSION) return { level: 'ok', text: `${base} Small and easy to scan.` };
+  const isUrl = /^https?:\/\//i.test(text);
+  const tracking = isUrl && /[?&](utm_|fbclid|gclid)/i.test(text) ? ' Tracking parameters (utm_…) add a lot of length.' : '';
+  const shorter = isUrl
+    ? 'A shorter link, for example a short redirect on your own domain, needs fewer, bigger squares and scans more reliably.'
+    : parseWifi(text)
+      ? 'A shorter network name or password makes the code smaller.'
+      : 'Shorter text needs fewer, bigger squares and scans more reliably.';
+  return version <= DENSE_VERSION
+    ? { level: 'info', text: `${base} Getting dense.${tracking} ${shorter}` }
+    : { level: 'warn', text: `${base} Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
 }
 
 interface ScanResult {

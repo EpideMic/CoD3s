@@ -227,3 +227,12 @@ test('the verdict card names the problem and Keep my towers never lowers them', 
   await expect(page.locator('#message')).toHaveText(/Fixed ✓|No layout at this tower height/, { timeout: 60_000 });
   await expect(page.locator('#p-maxHeight')).toHaveValue('40');
 });
+
+test('content size is shown live and long links get a shorten hint', async ({ page }) => {
+  await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'ok');
+  await expect(page.locator('#content-size')).toContainText('QR version 2 · 25×25 squares');
+  await page.fill('#text', 'https://www.example-shop.com/products/summer-collection-2026?utm_source=print&utm_campaign=skyline');
+  await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'warn');
+  await expect(page.locator('#content-size')).toContainText('Tracking parameters');
+  await expect(page.locator('#content-size')).toContainText('A shorter link');
+});

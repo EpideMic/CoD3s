@@ -19,7 +19,8 @@ Specification: [SPEC.md](SPEC.md)
 3. **Set the size.** Enter the **model width** you want in mm; the app works out the size
    of each QR square (shown below the field), or pick a preset. Enter your **printer bed size**: if
    the model is bigger, it is split into tiles (orange lines in the preview). Longer content
-   needs more squares, so keep links short.
+   needs more squares, so keep links short: the line under the content shows the code size
+   live and suggests shortening once it gets dense.
 4. **Check the verdict card.** It gives one verdict, lists every issue (scan and print) under it
    and offers the actions that help:
    - **Scans ✓** (green): the model decodes from above, including for a simulated phone.
