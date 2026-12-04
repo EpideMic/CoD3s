@@ -350,7 +350,7 @@ describe('stl', () => {
 });
 
 describe('3mf', () => {
-  it('holds base and buildings as one coloured, watertight object', () => {
+  it('holds base and buildings as one watertight object', () => {
     const model = buildModel(URL, 'M', {});
     const files = readStoredZip(cityTo3mf(model.meshes));
     expect([...files.keys()].sort()).toEqual(['3D/3dmodel.model', 'Metadata/model_settings.config', '[Content_Types].xml', '_rels/.rels']);
@@ -361,17 +361,18 @@ describe('3mf', () => {
     expect(new TextDecoder().decode(files.get('_rels/.rels'))).toContain('Target="/3D/3dmodel.model"');
     const xml = new TextDecoder().decode(files.get('3D/3dmodel.model'));
     expect(xml).toContain('unit="millimeter"');
-    expect(xml).toContain('displaycolor="#000000FF"');
-    expect(xml).toContain('displaycolor="#FFFFFFFF"');
+    // No core-spec colours: Bambu Studio would map them itself and drop the part filaments.
+    expect(xml).not.toContain('basematerials');
+    expect(xml).not.toContain('pindex');
     expect(xml).toMatch(/<build><item objectid="4"\/><\/build>/);
     expect(xml).toContain('<components><component objectid="2"/><component objectid="3"/></components>');
 
-    const objects = [...xml.matchAll(/<object id="(\d+)"[^>]*pindex="(\d)">([\s\S]*?)<\/object>/g)];
+    const objects = [...xml.matchAll(/<object id="(\d+)"[^>]*><mesh>([\s\S]*?)<\/object>/g)];
     const expected = [model.meshes.base, model.meshes.buildings];
-    expect(objects.map((o) => o[2])).toEqual(['0', '1']);
+    expect(objects.map((o) => o[1])).toEqual(['2', '3']);
     objects.forEach((o, i) => {
-      const verts = [...o[3].matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)].map((v) => [+v[1], +v[2], +v[3]]);
-      const tris = [...o[3].matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)].map((t) => [+t[1], +t[2], +t[3]]);
+      const verts = [...o[2].matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)].map((v) => [+v[1], +v[2], +v[3]]);
+      const tris = [...o[2].matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)].map((t) => [+t[1], +t[2], +t[3]]);
       expect(tris.length).toBe(expected[i].triangleCount);
       // Rebuild a triangle soup from the indexed mesh: it must still be closed and keep its volume.
       const positions = new Float32Array(tris.flatMap((t) => t.flatMap((v) => verts[v])));

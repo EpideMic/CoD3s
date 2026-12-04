@@ -78,7 +78,7 @@ from directly above it is a scannable QR code.
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.
   - `*-buildings.stl` — white part: everything above `baseThickness`.
   - `*-multi.3mf` — *experimental, off by default* (Experimental section checkbox, shown with a
-    disclaimer): base and buildings as one object with black/white colours set (see D2).
+    disclaimer): base and buildings as one object, already on filaments 1 and 2 (see D2).
   Base and buildings share the same coordinate system, so they import aligned as a
   multi-part object.
 - **F17a** *v1.2* **Tiling:** if the width exceeds the **max print size**, the model is split
@@ -150,7 +150,7 @@ src/
     city.ts        matrix + params → height grid (blocks, downtown, setbacks)
     mesh.ts        height grid → watertight triangle mesh (heightfield solid)
     stl.ts         triangle mesh → binary STL
-    threemf.ts     base + buildings → coloured 3MF package
+    threemf.ts     base + buildings → two-part 3MF package
     params.ts      defaults, ranges, clamping, layer snapping, warnings
     wifi.ts        Wi-Fi payload build/parse (escaping)
     tiles.ts       tile layout + per-tile meshes (v1.2)
@@ -189,8 +189,9 @@ can colour per triangle exactly.
   from the uploaded image (same content, possibly different version/mask).
 - **D2** STL stays the main format (single-body + split STLs), keeping the output universally
   importable. A core-spec 3MF is added for multi-material printers only: one object with a
-  black base and white buildings part (`basematerials` colours), plus
-  `Metadata/model_settings.config` so Bambu Studio (tested) puts the parts on filaments 1
-  and 2 (no printer or project settings are included). It deliberately carries no
+  base part and a buildings part, plus `Metadata/model_settings.config` so Bambu Studio
+  (tested) puts the parts on filaments 1 and 2 (no printer or project settings are included).
+  The parts carry no `basematerials` colours: Bambu Studio 2.09+ matches such colours to the
+  project's filaments itself and drops the per-part filaments, putting both parts on filament 1. It deliberately carries no
   slicer-specific colour-change data: that would only work in some slicers and could fail
   silently (an all-black print), so single-extruder users keep the STL and the named layer.

@@ -1,17 +1,18 @@
 /**
  * Minimal 3MF writer: one object made of a black base part and a white buildings part, so
- * multi-material slicers load it as one object with two parts. Colours use core-spec
- * basematerials; Metadata/model_settings.config additionally puts the parts on filaments
- * 1 and 2 in Bambu Studio and OrcaSlicer.
+ * multi-material slicers load it as one object with two parts. Metadata/model_settings.config
+ * puts the parts on filaments 1 and 2 in Bambu Studio and OrcaSlicer.
+ *
+ * The parts deliberately carry no core-spec colours (basematerials): Bambu Studio 2.09+ maps
+ * such colours to the closest project filaments itself and discards the per-part filaments,
+ * which put both parts on filament 1 in testing.
  */
 import type { Mesh } from './mesh';
 import { createZip } from './zip';
 
-export interface ColouredPart {
+export interface Part {
   name: string;
   mesh: Mesh;
-  /** sRGB hex colour, e.g. "#000000". */
-  colour: string;
 }
 
 const CONTENT_TYPES =
@@ -55,11 +56,10 @@ function meshXml(mesh: Mesh): string {
   return `<mesh><vertices>\n${vertices.join('\n')}\n</vertices><triangles>\n${triangles.join('\n')}\n</triangles></mesh>`;
 }
 
-export function modelXml(parts: ColouredPart[], title: string): string {
-  // Ids: 1 = materials, 2..n+1 = parts, n+2 = the assembled object.
-  const materials = parts.map((part) => `<base name="${escapeXml(part.name)}" displaycolor="${part.colour.toUpperCase()}FF"/>`).join('');
+export function modelXml(parts: Part[], title: string): string {
+  // Ids: 2..n+1 = parts, n+2 = the assembled object (model_settings.config refers to them).
   const objects = parts.map(
-    (part, i) => `<object id="${i + 2}" type="model" name="${escapeXml(part.name)}" pid="1" pindex="${i}">${meshXml(part.mesh)}</object>`,
+    (part, i) => `<object id="${i + 2}" type="model" name="${escapeXml(part.name)}">${meshXml(part.mesh)}</object>`,
   );
   const whole = parts.length + 2;
   const components = parts.map((_, i) => `<component objectid="${i + 2}"/>`).join('');
@@ -68,7 +68,7 @@ export function modelXml(parts: ColouredPart[], title: string): string {
     '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n' +
     `<metadata name="Title">${escapeXml(title)}</metadata>\n` +
     '<metadata name="Application">CoD3s QR Skylines</metadata>\n' +
-    `<resources>\n<basematerials id="1">${materials}</basematerials>\n` +
+    '<resources>\n' +
     objects.join('\n') +
     `\n<object id="${whole}" type="model" name="${escapeXml(title)}"><components>${components}</components></object>\n` +
     `</resources>\n<build><item objectid="${whole}"/></build>\n</model>\n`
@@ -79,7 +79,7 @@ export function modelXml(parts: ColouredPart[], title: string): string {
  * Bambu Studio / OrcaSlicer per-part settings: part names and filament (1, 2, …) per part.
  * Read for 3MFs from other apps too; no printer or project settings are included.
  */
-export function modelSettingsXml(parts: ColouredPart[], title: string): string {
+export function modelSettingsXml(parts: Part[], title: string): string {
   const whole = parts.length + 2;
   const partXml = parts.map(
     (part, i) =>
@@ -96,8 +96,8 @@ export function modelSettingsXml(parts: ColouredPart[], title: string): string {
   );
 }
 
-/** A complete .3mf package (a ZIP) holding the parts as one coloured object. */
-export function partsTo3mf(parts: ColouredPart[], title = 'CoD3s QR skyline'): Uint8Array<ArrayBuffer> {
+/** A complete .3mf package (a ZIP) holding the parts as one object. */
+export function partsTo3mf(parts: Part[], title = 'CoD3s QR skyline'): Uint8Array<ArrayBuffer> {
   const enc = new TextEncoder();
   return createZip([
     { name: '[Content_Types].xml', data: enc.encode(CONTENT_TYPES) },
@@ -111,8 +111,8 @@ export function partsTo3mf(parts: ColouredPart[], title = 'CoD3s QR skyline'): U
 export function cityTo3mf(meshes: { base: Mesh; buildings: Mesh }, title?: string): Uint8Array<ArrayBuffer> {
   return partsTo3mf(
     [
-      { name: 'Base (black)', mesh: meshes.base, colour: '#000000' },
-      { name: 'Buildings (white)', mesh: meshes.buildings, colour: '#FFFFFF' },
+      { name: 'Base (black)', mesh: meshes.base },
+      { name: 'Buildings (white)', mesh: meshes.buildings },
     ],
     title,
   );

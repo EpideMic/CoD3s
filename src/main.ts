@@ -423,7 +423,7 @@ function regenerate(refit: boolean, okMessage = '') {
     `<b>Automatic colour switching (AMS / MMU):</b> ` +
     `<span data-exp-3mf${exp3mfHidden()}>open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
     `in Bambu Studio they are already on filaments 1 and 2 (load black into 1, white into 2). ` +
-    `If Bambu Studio says “load geometry data only”, click OK. Alternatively, </span>` +
+    `Bambu Studio warns that the file is not from Bambu Lab: that is expected (click OK if asked). Alternatively, </span>` +
     `import the <i>base</i> and <i>buildings</i> STLs together, ` +
     `answer <i>Yes</i> to “load as a single object with multiple parts”, then assign black and white.` +
     (tiled
