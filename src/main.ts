@@ -210,7 +210,7 @@ function regenerate(refit: boolean, okMessage = '') {
   }
   const tiled = tiles.perAxis > 1;
   $('dl-tiles').hidden = !tiled;
-  $('dl-tiles').textContent = `⬇ ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
+  $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =
     `${params.moduleSize.toFixed(2)} mm per QR square. ` +
@@ -279,6 +279,21 @@ function setScan({ kind, html }: ScanResult) {
   el.className = `scan ${kind}`;
   el.dataset.state = kind;
   el.innerHTML = `<div class="scan-body">${html}</div>`;
+  announceScan(kind, el.textContent ?? '');
+}
+
+const SCAN_ANNOUNCEMENT: Record<Exclude<ScanResult['kind'], 'pending'>, string> = {
+  ok: 'Scan check: scannable from above and by a simulated phone.',
+  warn: 'Scan check: scannable from straight above only. A phone held close may struggle. Fix it is available.',
+  fail: 'Scan check: not scannable. Do not print. Fix it is available.',
+};
+let lastAnnouncement = '';
+/** The visible card is re-rendered on every change; screen readers only hear when the verdict changes. */
+function announceScan(kind: ScanResult['kind'], text: string) {
+  const msg = kind === 'pending' ? text : SCAN_ANNOUNCEMENT[kind];
+  if (msg === lastAnnouncement) return;
+  lastAnnouncement = msg;
+  $('scan-live').textContent = msg;
 }
 
 function escapeHtml(s: string) {
@@ -304,7 +319,7 @@ function evaluate(model: Model): ScanResult {
     const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
     const topOk = top?.text === text && top.upright;
     const phoneOk = phone?.text === text && phone.upright;
-    const fix = '<button type="button" class="secondary fix" data-fix>🛠 Fix it</button>';
+    const fix = '<button type="button" class="secondary fix" data-fix><span aria-hidden="true">🛠</span> Fix it</button>';
     const phoneLine = phoneOk
       ? `<div class="sub" data-phone="ok">✓ Also decodes for a simulated phone ${phoneCm} cm above.</div>`
       : `<div class="sub" data-phone="fail">⚠ A simulated phone ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
@@ -610,5 +625,11 @@ $('dl-base').addEventListener('click', () => download('base'));
 $('dl-buildings').addEventListener('click', () => download('buildings'));
 $('view-perspective').addEventListener('click', () => viewer?.view('perspective'));
 $('view-top').addEventListener('click', () => viewer?.view('top'));
+if (viewer) {
+  viewer.onViewChange = (kind) => {
+    $('view-perspective').setAttribute('aria-pressed', String(kind === 'perspective'));
+    $('view-top').setAttribute('aria-pressed', String(kind === 'top'));
+  };
+}
 
 regenerate(true);

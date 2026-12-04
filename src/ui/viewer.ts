@@ -46,6 +46,8 @@ export class Viewer {
   private dirty = true;
   /** Frames actually rendered (for diagnostics and tests). */
   renders = 0;
+  /** Called whenever the camera jumps to a preset view. */
+  onViewChange?: (kind: 'perspective' | 'top') => void;
   /** See setScrollFriendly(). */
   private scrollFriendly = false;
 
@@ -186,6 +188,7 @@ export class Viewer {
   }
 
   view(kind: 'perspective' | 'top') {
+    this.onViewChange?.(kind);
     const s = this.footprint;
     const fit = (s / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) * 1.25;
     if (kind === 'top') {

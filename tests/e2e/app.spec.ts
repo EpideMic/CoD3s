@@ -37,6 +37,16 @@ test('default model renders and is scannable', async ({ page }) => {
   await expect(page.locator('#dl-tiles')).toBeHidden();
 });
 
+test('screen readers hear the verdict and the selected view', async ({ page }) => {
+  await expect(page.locator('#scan-live')).toHaveText(/^Scan check: scannable/);
+  await expect(page.locator('#scan')).not.toHaveAttribute('aria-live', /.*/);
+  await expect(page.locator('#view-perspective')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#view-top');
+  await expect(page.locator('#view-top')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-perspective')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#dl-city')).toHaveAccessibleName('STL · complete model');
+});
+
 test('upload PNG → decode → scannable → download all STLs', async ({ page }) => {
   await page.setInputFiles('#file', fixture('qr-url.png'));
   await expect(page.locator('#message')).toContainText('QR code decoded ✓');
