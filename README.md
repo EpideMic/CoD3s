@@ -55,7 +55,7 @@ Tips:
 Good to know:
 - The model always uses a *freshly generated* QR with the same content, so its pattern can
   differ from the image you uploaded.
-- Wi-Fi passwords are never shown in the result or put into file names.
+- Wi-Fi passwords are never uploaded, shown in the result or put into file names. They are inside the QR code itself, so anyone who scans the print, or has the model file, can join the network.
 
 ## Development
 
