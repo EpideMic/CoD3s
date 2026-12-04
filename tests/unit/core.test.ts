@@ -10,6 +10,7 @@ import { buildModel, fileStem } from '../../src/core/pipeline';
 import { buildTiles, tileLayout, tileName } from '../../src/core/tiles';
 import { createZip, crc32 } from '../../src/core/zip';
 import { cityTo3mf } from '../../src/core/threemf';
+import { findCityStyle, sampleProfile } from '../../src/core/cityStyles';
 import { bounds, degenerateTriangles, nonManifoldEdges, readStoredZip, signedVolume, topZAt, unmatchedEdges } from './helpers';
 
 const URL = 'https://example.com/hello-skyline';
@@ -421,7 +422,7 @@ describe('sizing and tiles', () => {
     const tight = tileLayout(100, 2.5, 100); // exactly 40 modules per tile
     expect(tight.perAxis).toBe(3);
     expect(tight.maxEdge).toBeLessThanOrEqual(100);
-    expect(() => tileLayout(10, 60, 50)).toThrow(/larger than the max print size/);
+    expect(() => tileLayout(10, 60, 50)).toThrow(/larger than the printer bed size/);
     expect(tileName(0, 0)).toBe('A1');
     expect(tileName(27, 2)).toBe('AB3');
   });
@@ -473,5 +474,38 @@ describe('zip', () => {
       expect(dv.getUint32(p + 16, true)).toBe(crc32(f.data));
       p += 46 + nameLen;
     }
+  });
+});
+
+describe('city styles', () => {
+  it('rejects unknown styles and keeps a known one', () => {
+    expect(normalizeParams({ cityStyle: 'atlantis' }).cityStyle).toBe('generic');
+    expect(normalizeParams({ cityStyle: 'new-york' }).cityStyle).toBe('new-york');
+  });
+
+  it('follows the real height map: Manhattan rivers stay low, landmarks reach max height', () => {
+    const qr = encodeQr(URL);
+    const p = normalizeParams({ cityStyle: 'new-york' });
+    const city = generateCity(qr, p);
+    expect(city.heights).not.toEqual(generateCity(qr, normalizeParams({})).heights);
+    const lightHeights = [...city.heights].filter((_, i) => city.light[i]);
+    expect(Math.max(...lightHeights)).toBe(p.maxHeight);
+    // Squares over water (profile 0) are much lower than squares over the tall districts.
+    const style = findCityStyle('new-york')!;
+    const mean = (xs: number[]) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
+    const water: number[] = [];
+    const towers: number[] = [];
+    for (let r = 0; r < city.size; r++) {
+      for (let c = 0; c < city.size; c++) {
+        const i = r * city.size + c;
+        if (!city.light[i]) continue;
+        const t = sampleProfile(style, city.size, r, c, 1, 1);
+        if (t === 0) water.push(city.heights[i]);
+        if (t > 0.6) towers.push(city.heights[i]);
+      }
+    }
+    expect(water.length).toBeGreaterThan(0);
+    expect(towers.length).toBeGreaterThan(0);
+    expect(mean(water)).toBeLessThan(0.6 * mean(towers));
   });
 });
