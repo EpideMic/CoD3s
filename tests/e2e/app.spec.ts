@@ -67,12 +67,6 @@ test('upload PNG → decode → scannable → download all STLs', async ({ page 
   const buildings = await downloadStl(page, 'dl-buildings');
   expect(buildings.mesh.triangleCount).toBeGreaterThan(1000);
 
-  const [dl3mf] = await Promise.all([page.waitForEvent('download'), page.click('#dl-3mf')]);
-  expect(dl3mf.suggestedFilename()).toBe('claude-ai-skyline-test-multi.3mf');
-  const pkg = await readFile((await dl3mf.path())!);
-  expect(pkg.readUInt32LE(0)).toBe(0x04034b50); // a ZIP package
-  expect(pkg.toString('latin1')).toContain('3D/3dmodel.model');
-
   const tris = (await page.locator('#stats').textContent())!.match(/Triangles([\d,]+)/)![1].replace(/,/g, '');
   expect(Number(tris)).toBe(city.mesh.triangleCount);
 });
@@ -168,16 +162,16 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
   const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   const eocd = zip.length - 22;
   expect(dv.getUint32(eocd, true)).toBe(0x06054b50);
-  expect(dv.getUint16(eocd + 10, true)).toBe(1 + 4 * 4); // layout.txt + 4 tiles × (city, base, buildings STL + 3MF)
+  expect(dv.getUint16(eocd + 10, true)).toBe(1 + 4 * 3); // layout.txt + 4 tiles × (city, base, buildings)
   const names: string[] = [];
-  for (let p = dv.getUint32(eocd + 16, true), i = 0; i < 17; i++) {
+  for (let p = dv.getUint32(eocd + 16, true), i = 0; i < 13; i++) {
     const len = dv.getUint16(p + 28, true);
     names.push(zip.subarray(p + 46, p + 46 + len).toString('utf8'));
     p += 46 + len;
   }
   expect(names).toContain('layout.txt');
   expect(names).toContain('example-com-B2-buildings.stl');
-  expect(names).toContain('example-com-A1-multi.3mf');
+  expect(names.some((n) => n.endsWith('.3mf'))).toBe(false); // 3MF is experimental, off by default
 });
 
 test('Fix it resolves a phone-scan warning', async ({ page }) => {
@@ -414,4 +408,40 @@ test('real-world city styles are experimental: off by default, with a disclaimer
   await expect(page.locator('#exp-city-disclaimer')).toBeHidden();
   await expect(page.locator('#cityStyle')).toHaveValue('generic');
   await expect(page.locator('#city-style-note')).toBeHidden();
+});
+
+test('3MF export is experimental: off by default, with a disclaimer when turned on', async ({ page }) => {
+  await expect(page.locator('#exp-3mf')).not.toBeChecked();
+  await expect(page.locator('#dl-3mf')).toBeHidden();
+  await expect(page.locator('#exp-3mf-disclaimer')).toBeHidden();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeHidden();
+
+  await page.check('#exp-3mf');
+  await expect(page.locator('#exp-3mf-disclaimer')).toBeVisible();
+  await expect(page.locator('#exp-3mf-disclaimer')).toHaveText(/Experimental/);
+  await expect(page.locator('#dl-3mf')).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toContainText('open the 3MF');
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-3mf')]);
+  expect(dl.suggestedFilename()).toBe('example-com-multi.3mf');
+  const pkg = await readFile((await dl.path())!);
+  expect(pkg.readUInt32LE(0)).toBe(0x04034b50); // a ZIP package
+  expect(pkg.toString('latin1')).toContain('3D/3dmodel.model');
+  expect(pkg.toString('latin1')).toContain('Metadata/model_settings.config');
+
+  // With the toggle on, the tiles ZIP also holds one 3MF per tile.
+  await page.fill('#width', '400');
+  await page.fill('#max-print', '250');
+  await expect(page.locator('#dl-tiles')).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').last()).toBeVisible();
+  await expect(page.locator('#print-hint [data-exp-3mf]').last()).toContainText('a multi-colour 3MF');
+  const [tiles] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
+  const zip = await readFile((await tiles.path())!);
+  expect(zip.toString('latin1')).toContain('example-com-A1-multi.3mf');
+
+  await page.uncheck('#exp-3mf');
+  await expect(page.locator('#dl-3mf')).toBeHidden();
+  await expect(page.locator('#exp-3mf-disclaimer')).toBeHidden();
+  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeHidden();
 });

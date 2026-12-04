@@ -76,13 +76,14 @@ from directly above it is a scannable QR code.
   - `*-city.stl` — the complete model (single body).
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.
   - `*-buildings.stl` — white part: everything above `baseThickness`.
-  - `*-multi.3mf` — base and buildings as one object with black/white colours set (see D2).
+  - `*-multi.3mf` — *experimental, off by default* (Experimental section checkbox, shown with a
+    disclaimer): base and buildings as one object with black/white colours set (see D2).
   Base and buildings share the same coordinate system, so they import aligned as a
   multi-part object.
 - **F17a** *v1.2* **Tiling:** if the width exceeds the **max print size**, the model is split
   along module boundaries into the fewest `k × k` tiles whose edges all fit
   (`k = ⌈n / ⌊maxPrint / moduleSize⌋⌉`, cuts at `round(i·n/k)`). Cut faces are closed. The
-  preview draws the cuts; a ZIP download holds city/base/buildings STLs and the multi-colour 3MF per tile (named A1…,
+  preview draws the cuts; a ZIP download holds city/base/buildings STLs (plus the multi-colour 3MF when that experiment is on) per tile (named A1…,
   row A = top edge, column 1 = left edge) and `layout.txt`.
 - **F18** The UI states the colour-change layer number and its Z (= `baseThickness` +
   `layerHeight`, the first layer above the base) for single-extruder printing, with

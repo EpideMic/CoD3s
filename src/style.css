@@ -216,6 +216,7 @@ button.secondary:hover { border-color: var(--accent); }
 .dl-caption b { color: var(--text); }
 .dl-group { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .dl-group .dl-caption { margin: 0; }
+.dl-group-inner:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
 .tech { margin: -4px 0 12px; }
 .tech > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
 .tech > summary:hover, .tech[open] > summary { color: var(--text); }

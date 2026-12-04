@@ -58,6 +58,9 @@ const FIX_KEEP_TOWERS_TRIES = 12;
 const PHONE_DISTANCE = 2;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** Experimental 3MF export: the Experimental section's checkbox. */
+const exp3mfOn = () => $<HTMLInputElement>('exp-3mf').checked;
+const exp3mfHidden = () => (exp3mfOn() ? '' : ' hidden');
 
 const state = {
   mode: 'text' as Mode,
@@ -411,12 +414,14 @@ function regenerate(refit: boolean, okMessage = '') {
     `(the first layer above the ${params.baseThickness.toFixed(2)} mm base). ` +
     `Bambu Studio / OrcaSlicer: right-click the layer slider → <i>Add color change</i>. ` +
     `PrusaSlicer: click <i>+</i> on the layer slider. Load white when the printer pauses.<br>` +
-    `<b>Multi-material (AMS/MMU):</b> open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
+    `<b>Multi-material (AMS/MMU):</b> ` +
+    `<span data-exp-3mf${exp3mfHidden()}>open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
     `in Bambu Studio and OrcaSlicer they are already on filaments 1 and 2 (load black into 1, white into 2). ` +
-    `If Bambu Studio says “load geometry data only”, click OK: that is expected for 3MFs from other apps. Or import the <i>base</i> and <i>buildings</i> STLs together, ` +
+    `If Bambu Studio says “load geometry data only”, click OK: that is expected for 3MFs from other apps. Alternatively, </span>` +
+    `import the <i>base</i> and <i>buildings</i> STLs together, ` +
     `answer <i>Yes</i> to “load as a single object with multiple parts”, then assign black and white.` +
     (tiled
-      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings STLs and a multi-colour 3MF per tile plus <i>layout.txt</i>. Row A is the top edge ` +
+      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings STLs<span data-exp-3mf${exp3mfHidden()}> and a multi-colour 3MF</span> per tile plus <i>layout.txt</i>. Row A is the top edge ` +
         `(as the code is read), column 1 the left edge. Print each tile, then glue them edge to edge on a flat surface.`
       : '');
 }
@@ -742,7 +747,7 @@ function downloadTiles() {
       const mesh = kind === 'city' ? t.meshes.combined : kind === 'base' ? t.meshes.base : t.meshes.buildings;
       entries.push({ name: `${stem}-${t.name}-${kind}.stl`, data: new Uint8Array(meshToStl(mesh, `CoD3s QR skyline tile ${t.name} ${kind}`)) });
     }
-    entries.push({ name: `${stem}-${t.name}-multi.3mf`, data: cityTo3mf(t.meshes, `CoD3s QR skyline tile ${t.name}`) });
+    if (exp3mfOn()) entries.push({ name: `${stem}-${t.name}-multi.3mf`, data: cityTo3mf(t.meshes, `CoD3s QR skyline tile ${t.name}`) });
   }
   entries.unshift({ name: 'layout.txt', data: new TextEncoder().encode(lines.join('\r\n') + '\r\n') });
   save(createZip(entries), 'application/zip', `${stem}-tiles.zip`);
@@ -863,6 +868,17 @@ function applyExperimentalCities() {
 expCityEl.checked = false;
 applyExperimentalCities();
 expCityEl.addEventListener('change', applyExperimentalCities);
+
+// Experimental: the multi-colour 3MF download is off by default and comes with a disclaimer.
+function applyExperimental3mf() {
+  const on = exp3mfOn();
+  $('dl-3mf-field').hidden = !on;
+  $('exp-3mf-disclaimer').hidden = !on;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-exp-3mf]')) el.hidden = !on;
+}
+$<HTMLInputElement>('exp-3mf').checked = false;
+applyExperimental3mf();
+$('exp-3mf').addEventListener('change', applyExperimental3mf);
 
 styleEl.addEventListener('change', () => {
   animateNext = true;
