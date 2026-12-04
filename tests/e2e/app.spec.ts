@@ -281,6 +281,21 @@ test.describe('phone layout', () => {
     await expect(page.locator('#result-detail')).toBeHidden();
     await expect(page.locator('#result-toggle')).toBeFocused();
   });
+
+  test('the phone test covers the whole screen, above the result bar', async ({ page }) => {
+    await page.click('#result-toggle');
+    await page.click('[data-phone-test]');
+    const box = await page.locator('#phone-test').boundingBox();
+    expect(box).toEqual({ x: 0, y: 0, width: 375, height: 812 });
+    await expect(page.locator('#phone-canvas')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#phone-test-close')).toBeInViewport({ ratio: 1 });
+    // Nothing (e.g. the sticky result bar) is drawn on top of the Done button.
+    const hit = await page.evaluate(() => {
+      const r = document.getElementById('phone-test-close')!.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.id;
+    });
+    expect(hit).toBe('phone-test-close');
+  });
 });
 
 test('sliders are named for screen readers and announce their value with the unit', async ({ page }) => {

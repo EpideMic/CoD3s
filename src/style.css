@@ -244,14 +244,17 @@ button.secondary:hover { border-color: var(--accent); }
 .howto summary:hover, .howto[open] summary { color: var(--text); }
 .howto .hint { margin-top: 6px; }
 
+/* Fixed to the window, not the stage: on phones the stage is only 42vh tall and the
+   result bar (z-index 4) sits on top, so the code and the Done button were cut off. */
 .phone-test {
-  position: absolute;
+  position: fixed;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(13, 17, 23, 0.82);
-  z-index: 5;
+  background: rgba(13, 17, 23, 0.92);
+  z-index: 20;
+  overflow-y: auto;
 }
 .phone-card {
   display: flex;
