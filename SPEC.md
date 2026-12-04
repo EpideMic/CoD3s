@@ -71,7 +71,8 @@ from directly above it is a scannable QR code.
 - **F16** Meshes are closed, consistently oriented (outward normals), have no T-junctions
   and contain only quads split into triangles. They are 2-manifold: where two cells touch only
   at a corner, a 0.02 mm weld post in the lower neighbour's corner joins them, so no edge is
-  shared by four faces. The extra grid lines this needs raise the triangle count (≈5×).
+  shared by four faces. Only the walls and faces touching a post get extra vertices, so the
+  triangle count rises by about half on a typical code, not by a full grid refinement.
 - **F17** Downloads (three binary STLs and one 3MF):
   - `*-city.stl` — the complete model (single body).
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.

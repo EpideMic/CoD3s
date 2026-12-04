@@ -56,73 +56,56 @@ class TriBuffer {
 /** Width (mm) of the weld post added where two cells touch only along a vertical edge. */
 export const WELD = 0.02;
 
+type Pt = { x: number; y: number };
+
 /**
- * Where two diagonally opposite cells rise above the other two at a grid corner, the solids
- * touch only along one vertical edge (four faces on one edge: non-manifold). Fix it by
- * inserting a WELD × WELD post in the corner of the lower neighbour, up to the lower of the
- * two touching cells, which joins them into one solid. The grid becomes rectilinear: extra
- * grid lines at WELD from the corner; every new cell copies its original cell's height.
+ * A weld post. Where two diagonally opposite cells (A, D) rise above the other two at a grid
+ * corner P, the solids touch only along one vertical edge (four faces on one edge:
+ * non-manifold). A WELD × WELD post in the corner of the lower neighbour B, from `m` (top of
+ * the two low cells) up to `M` (top of the lower of A and D), joins A and D into one solid.
+ * Only the faces around the post are split, so the rest of the mesh stays as it was.
  */
-function weldDiagonals(hf: HeightField, floor: number, weld: number): { xs: number[]; ys: number[]; cols: number; rows: number; z: Float64Array } {
-  const { cols, rows, cell, z } = hf;
-  const cellY = hf.cellY ?? cell;
-  const xs0 = Array.from({ length: cols + 1 }, (_, i) => i * cell);
-  const ys0 = Array.from({ length: rows + 1 }, (_, j) => (rows - j) * cellY);
-  const eff = (r: number, c: number) => {
-    const v = r < 0 || c < 0 || r >= rows || c >= cols ? NaN : z[r * cols + c];
-    return !Number.isNaN(v) && v > floor ? v : -Infinity;
-  };
-  const posts: { x: number; y: number; h: number }[] = [];
-  const xSet = new Set(xs0);
-  const ySet = new Set(ys0);
-  if (weld > 0) {
-    for (let j = 1; j < rows; j++) {
-      for (let i = 1; i < cols; i++) {
-        const nw = eff(j - 1, i - 1), ne = eff(j - 1, i), sw = eff(j, i - 1), se = eff(j, i);
-        let dx: number, dy: number, h: number;
-        if (Math.min(nw, se) > Math.max(ne, sw)) {
-          h = Math.min(nw, se);
-          // Post in the lower of NE / SW.
-          [dx, dy] = ne <= sw ? [1, 1] : [-1, -1];
-        } else if (Math.min(ne, sw) > Math.max(nw, se)) {
-          h = Math.min(ne, sw);
-          [dx, dy] = nw <= se ? [-1, 1] : [1, -1];
-        } else continue;
-        const x = xs0[i] + dx * weld, y = ys0[j] + dy * weld;
-        xSet.add(x);
-        ySet.add(y);
-        posts.push({ x: xs0[i] + (dx * weld) / 2, y: ys0[j] + (dy * weld) / 2, h });
-      }
-    }
-  }
-  if (posts.length === 0) return { xs: xs0, ys: ys0, cols, rows, z };
-  const xs = [...xSet].sort((a, b) => a - b);
-  const ys = [...ySet].sort((a, b) => b - a);
-  const nc = xs.length - 1, nr = ys.length - 1;
-  const out = new Float64Array(nc * nr);
-  for (let r = 0; r < nr; r++) {
-    const or = Math.min(rows - 1, Math.floor((rows * cellY - (ys[r] + ys[r + 1]) / 2) / cellY));
-    for (let c = 0; c < nc; c++) {
-      const oc = Math.min(cols - 1, Math.floor((xs[c] + xs[c + 1]) / 2 / cell));
-      out[r * nc + c] = z[or * cols + oc];
-    }
-  }
-  const find = (arr: number[], v: number, desc: boolean) => {
-    for (let k = 0; k < arr.length - 1; k++) if (desc ? arr[k] > v && v > arr[k + 1] : arr[k] < v && v < arr[k + 1]) return k;
-    throw new Error('weld post outside grid');
-  };
-  for (const p of posts) out[find(ys, p.y, true) * nc + find(xs, p.x, false)] = p.h;
-  return { xs, ys, cols: nc, rows: nr, z: out };
+interface Post {
+  p: Pt;
+  /** On the edge between B and its horizontal neighbour A (x = p.x). */
+  p1: Pt;
+  /** On the edge between B and its vertical neighbour D (y = p.y). */
+  p2: Pt;
+  /** Inner corner of the post. */
+  pc: Pt;
+  m: number;
+  M: number;
+  dx: number;
+  dy: number;
+  /** False when the post stands on B's top face (same height): then it has no bottom face. */
+  hasBottom: boolean;
+}
+
+/** Where a wall edge is split by a post at one of its ends. */
+interface EdgeSplit {
+  i: number;
+  j: number;
+  at: Pt;
+  m: number;
+  M: number;
+}
+
+function addTo<K, V>(map: Map<K, V[]>, key: K, v: V) {
+  const list = map.get(key);
+  if (list) list.push(v);
+  else map.set(key, [v]);
 }
 
 export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels: number[] = [], weld = WELD): Mesh {
-  const { xs, ys, cols, rows, z } = weldDiagonals(hf, floor, weld);
+  const { cols, rows, cell, z } = hf;
+  const cellY = hf.cellY ?? cell;
   const out = new TriBuffer();
-  const X = (i: number) => xs[i];
-  const Y = (j: number) => ys[j];
+  const X = (i: number) => i * cell;
+  const Y = (j: number) => (rows - j) * cellY;
   const cellZ = (r: number, c: number) =>
     r < 0 || c < 0 || r >= rows || c >= cols ? NaN : z[r * cols + c];
   const filled = (v: number) => !Number.isNaN(v) && v > floor;
+  const lower = (v: number) => (filled(v) ? v : floor);
 
   // Sorted distinct heights per grid corner (i = column line, j = row line).
   const levelCache: (number[] | undefined)[] = new Array((cols + 1) * (rows + 1));
@@ -141,11 +124,63 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
     }
     return lv;
   };
+  const inRange = (lv: number[], lo: number, hi: number) => lv.filter((v) => v >= lo && v <= hi);
+  const uniq = (lv: number[]) => [...new Set(lv)].sort((a, b) => a - b);
 
-  const wall = (pi: number, pj: number, qi: number, qj: number, lo: number, hi: number, nx: number, ny: number) => {
-    const P = levelsAt(pi, pj).filter((v) => v >= lo && v <= hi);
-    const Q = levelsAt(qi, qj).filter((v) => v >= lo && v <= hi);
-    const px = X(pi), py = Y(pj), qx = X(qi), qy = Y(qj);
+  // Weld posts, and the extra vertices they add to the faces around them.
+  const posts: Post[] = [];
+  const splits = new Map<string, EdgeSplit[]>();
+  const topExtra = new Map<number, Pt[]>();
+  const bottomExtra = new Map<number, Pt[]>();
+  const notches = new Map<number, Post[]>();
+  const edgeKey = (i1: number, j1: number, i2: number, j2: number) =>
+    i1 < i2 || (i1 === i2 && j1 < j2) ? `${i1},${j1},${i2},${j2}` : `${i2},${j2},${i1},${j1}`;
+  if (weld > 0) {
+    const eff = (r: number, c: number) => (filled(cellZ(r, c)) ? cellZ(r, c) : -Infinity);
+    for (let j = 1; j < rows; j++) {
+      for (let i = 1; i < cols; i++) {
+        const nw = eff(j - 1, i - 1), ne = eff(j - 1, i), sw = eff(j, i - 1), se = eff(j, i);
+        let dx: number, dy: number;
+        if (Math.min(nw, se) > Math.max(ne, sw)) [dx, dy] = ne <= sw ? [1, 1] : [-1, -1];
+        else if (Math.min(ne, sw) > Math.max(nw, se)) [dx, dy] = nw <= se ? [-1, 1] : [1, -1];
+        else continue;
+        // B = the post's cell; A = its horizontal and D its vertical neighbour (both high); C = diagonal.
+        const cb = dx > 0 ? i : i - 1, rb = dy > 0 ? j - 1 : j;
+        const ca = dx > 0 ? i - 1 : i, rd = dy > 0 ? j : j - 1;
+        const hB = cellZ(rb, cb), hA = cellZ(rb, ca), hD = cellZ(rd, cb), hC = cellZ(rd, ca);
+        const m = Math.max(lower(hB), lower(hC));
+        const M = Math.min(hA, hD);
+        const px = X(i), py = Y(j);
+        const post: Post = {
+          p: { x: px, y: py },
+          p1: { x: px, y: py + dy * weld },
+          p2: { x: px + dx * weld, y: py },
+          pc: { x: px + dx * weld, y: py + dy * weld },
+          m,
+          M,
+          dx,
+          dy,
+          hasBottom: !(filled(hB) && hB === m),
+        };
+        posts.push(post);
+        const b = rb * cols + cb, a = rb * cols + ca, d = rd * cols + cb;
+        addTo(splits, edgeKey(i, j, i, j - dy), { i, j, at: post.p1, m, M });
+        addTo(splits, edgeKey(i, j, i + dx, j), { i, j, at: post.p2, m, M });
+        addTo(topExtra, a, post.p1);
+        addTo(topExtra, d, post.p2);
+        if (!filled(hB)) {
+          addTo(bottomExtra, a, post.p1);
+          addTo(bottomExtra, d, post.p2);
+        } else if (post.hasBottom) {
+          addTo(topExtra, b, post.p1);
+          addTo(topExtra, b, post.p2);
+        } else addTo(notches, b, post);
+      }
+    }
+  }
+
+  /** Vertical strip between two vertical lines, zipped along their level lists. */
+  const strip = (px: number, py: number, P: number[], qx: number, qy: number, Q: number[], nx: number, ny: number) => {
     let a = 0;
     let b = 0;
     while (a < P.length - 1 || b < Q.length - 1) {
@@ -159,18 +194,68 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
     }
   };
 
+  const wall = (pi: number, pj: number, qi: number, qj: number, lo: number, hi: number, nx: number, ny: number) => {
+    const sp = splits.get(edgeKey(pi, pj, qi, qj)) ?? [];
+    const sP = sp.find((s) => s.i === pi && s.j === pj);
+    const sQ = sp.find((s) => s.i === qi && s.j === qj);
+    const end = (gi: number, gj: number, s: EdgeSplit | undefined) =>
+      s
+        ? { x: s.at.x, y: s.at.y, lv: uniq([lo, s.m, s.M, hi]) }
+        : { x: X(gi), y: Y(gj), lv: inRange(levelsAt(gi, gj), lo, hi) };
+    const a = end(pi, pj, sP), b = end(qi, qj, sQ);
+    strip(a.x, a.y, a.lv, b.x, b.y, b.lv, nx, ny);
+    // Next to a post the wall only shows below and above it.
+    const ends: [number, number, EdgeSplit | undefined][] = [[pi, pj, sP], [qi, qj, sQ]];
+    for (const [gi, gj, s] of ends) {
+      if (!s) continue;
+      const lv = levelsAt(gi, gj);
+      if (s.m > lo) strip(X(gi), Y(gj), inRange(lv, lo, s.m), s.at.x, s.at.y, [lo, s.m], nx, ny);
+      if (hi > s.M) strip(X(gi), Y(gj), inRange(lv, s.M, hi), s.at.x, s.at.y, [s.M, hi], nx, ny);
+    }
+  };
+
+  const onSeg = (p: Pt, a: Pt, b: Pt) =>
+    a.y === b.y
+      ? p.y === a.y && p.x > Math.min(a.x, b.x) && p.x < Math.max(a.x, b.x)
+      : p.x === a.x && p.y > Math.min(a.y, b.y) && p.y < Math.max(a.y, b.y);
+
+  /** Horizontal face of cell (r, c) at `zf`, through any extra edge vertices and around notches. */
+  const face = (r: number, c: number, zf: number, nz: number, extra: Pt[] | undefined, notch: Post[] | undefined) => {
+    const x0 = X(c), x1 = X(c + 1), y0 = Y(r + 1), y1 = Y(r);
+    if (!extra && !notch) {
+      out.push([x0, y0, zf], [x1, y0, zf], [x1, y1, zf], 0, 0, nz);
+      out.push([x0, y0, zf], [x1, y1, zf], [x0, y1, zf], 0, 0, nz);
+      return;
+    }
+    const corners: Pt[] = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    const ring: Pt[] = [];
+    for (let k = 0; k < 4; k++) {
+      const K = corners[k], N = corners[(k + 1) % 4], Pv = corners[(k + 3) % 4];
+      const n = notch?.find((p) => p.p.x === K.x && p.p.y === K.y);
+      if (n) {
+        const [inP, outP] = onSeg(n.p1, Pv, K) ? [n.p1, n.p2] : [n.p2, n.p1];
+        ring.push(inP, n.pc, outP);
+      } else ring.push(K);
+      const dist = (p: Pt) => Math.abs(p.x - K.x) + Math.abs(p.y - K.y);
+      const along = (extra ?? []).filter((p) => onSeg(p, K, N)).sort((p, q) => dist(p) - dist(q));
+      for (const p of along) if (!ring.some((q) => q.x === p.x && q.y === p.y)) ring.push(p);
+    }
+    // The cell rectangle with tiny corner notches is star-shaped from its centre.
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    for (let k = 0; k < ring.length; k++) {
+      const p = ring[k], q = ring[(k + 1) % ring.length];
+      out.push([cx, cy, zf], [p.x, p.y, zf], [q.x, q.y, zf], 0, 0, nz);
+    }
+  };
+
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const h = cellZ(r, c);
       if (!filled(h)) continue;
-      const x0 = X(c), x1 = X(c + 1), y0 = Y(r + 1), y1 = Y(r);
-      // Top and bottom.
-      out.push([x0, y0, h], [x1, y0, h], [x1, y1, h], 0, 0, 1);
-      out.push([x0, y0, h], [x1, y1, h], [x0, y1, h], 0, 0, 1);
-      out.push([x0, y0, floor], [x1, y1, floor], [x1, y0, floor], 0, 0, -1);
-      out.push([x0, y0, floor], [x0, y1, floor], [x1, y1, floor], 0, 0, -1);
+      const idx = r * cols + c;
+      face(r, c, h, 1, topExtra.get(idx), notches.get(idx));
+      face(r, c, floor, -1, bottomExtra.get(idx), undefined);
       // Walls towards lower neighbours.
-      const lower = (v: number) => (filled(v) ? v : floor);
       const n = lower(cellZ(r - 1, c));
       if (n < h) wall(c, r, c + 1, r, n, h, 0, 1);
       const s = lower(cellZ(r + 1, c));
@@ -180,6 +265,19 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
       const e = lower(cellZ(r, c + 1));
       if (e < h) wall(c + 1, r, c + 1, r + 1, e, h, 1, 0);
     }
+  }
+
+  for (const t of posts) {
+    const [a, b, c, d] = [t.p, t.p1, t.pc, t.p2];
+    out.push([a.x, a.y, t.M], [b.x, b.y, t.M], [c.x, c.y, t.M], 0, 0, 1);
+    out.push([a.x, a.y, t.M], [c.x, c.y, t.M], [d.x, d.y, t.M], 0, 0, 1);
+    if (t.hasBottom) {
+      out.push([a.x, a.y, t.m], [b.x, b.y, t.m], [c.x, c.y, t.m], 0, 0, -1);
+      out.push([a.x, a.y, t.m], [c.x, c.y, t.m], [d.x, d.y, t.m], 0, 0, -1);
+    }
+    // The two inner sides, facing into B.
+    strip(b.x, b.y, [t.m, t.M], c.x, c.y, [t.m, t.M], 0, t.dy);
+    strip(d.x, d.y, [t.m, t.M], c.x, c.y, [t.m, t.M], t.dx, 0);
   }
   return out.toMesh();
 }

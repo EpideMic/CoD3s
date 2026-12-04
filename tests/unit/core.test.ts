@@ -229,6 +229,18 @@ describe('mesh', () => {
     }
   });
 
+  it('weld posts only add geometry around themselves (triangle budget)', () => {
+    const rng = createRng('budget');
+    const n = 33;
+    const z = new Float64Array(n * n);
+    for (let i = 0; i < z.length; i++) z[i] = rng() < 0.5 ? NaN : 1 + Math.floor(rng() * 8) * 0.5;
+    const plain = buildHeightfieldMesh({ cols: n, rows: n, cell: 3, z }, 0, [], 0);
+    const welded = buildHeightfieldMesh({ cols: n, rows: n, cell: 3, z }, 0);
+    expect(nonManifoldEdges(plain)).toBeGreaterThan(0); // the pattern has corner-only contacts
+    expect(nonManifoldEdges(welded)).toBe(0);
+    expect(welded.triangleCount / plain.triangleCount).toBeLessThan(1.6);
+  });
+
   it('city meshes are closed, sized and have expected volumes', () => {
     const p = normalizeParams({ seed: 'vol' });
     const qr = encodeQr(URL);
