@@ -281,3 +281,12 @@ test.describe('phone layout', () => {
     await expect(page.locator('#result-toggle')).toBeFocused();
   });
 });
+
+test('sliders are named for screen readers and announce their value with the unit', async ({ page }) => {
+  const max = page.getByRole('slider', { name: 'Max building height' });
+  await expect(max).toHaveAttribute('aria-valuetext', '8.96 mm');
+  await expect(page.getByRole('slider', { name: 'Downtown effect' })).toHaveAccessibleDescription('taller in the centre, lower at the edges');
+  await max.fill('20');
+  await expect(max).toHaveAttribute('aria-valuetext', '20 mm');
+  expect(await page.locator('.slider output[aria-hidden="true"]').count()).toBe(10);
+});

@@ -93,22 +93,28 @@ function setMessage(text: string, kind: 'info' | 'error' | 'ok' = 'info') {
 function buildSliders(container: HTMLElement, defs: SliderDef[]) {
   for (const d of defs) {
     const r = RANGES[d.key];
-    const wrap = document.createElement('label');
+    // The label names the slider itself; the visible value is mirrored into aria-valuetext
+    // instead of a live <output>, so screen readers read "Max building height, 8.96 mm"
+    // without announcing every step while dragging.
+    const id = `p-${d.key}`;
+    const wrap = document.createElement('div');
     wrap.className = 'slider';
     wrap.innerHTML =
-      `<span class="slider-head"><span>${d.label}</span><output></output></span>` +
-      (d.hint ? `<span class="slider-hint">${d.hint}</span>` : '');
+      `<span class="slider-head"><label for="${id}">${d.label}</label><output aria-hidden="true"></output></span>` +
+      (d.hint ? `<span class="slider-hint" id="${id}-hint">${d.hint}</span>` : '');
     const input = document.createElement('input');
     input.type = 'range';
-    input.id = `p-${d.key}`;
+    input.id = id;
     input.min = String(r.min);
     input.max = String(r.max);
     input.step = String(r.step);
     input.value = String(state.params[d.key]);
+    if (d.hint) input.setAttribute('aria-describedby', `${id}-hint`);
     const out = wrap.querySelector('output')!;
     const show = () => {
       const v = Number(input.value);
       out.textContent = d.format ? d.format(v) : `${+v.toFixed(2)}${d.unit ? ' ' + d.unit : ''}`;
+      input.setAttribute('aria-valuetext', out.textContent);
     };
     show();
     input.addEventListener('input', () => {
@@ -571,7 +577,9 @@ async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   $<HTMLInputElement>('seed').value = pick.seed;
   const maxEl = $<HTMLInputElement>('p-maxHeight');
   maxEl.value = String(pick.maxHeight);
-  maxEl.parentElement!.querySelector('output')!.textContent = `${+pick.maxHeight.toFixed(2)} mm`;
+  const maxText = `${+pick.maxHeight.toFixed(2)} mm`;
+  maxEl.parentElement!.querySelector('output')!.textContent = maxText;
+  maxEl.setAttribute('aria-valuetext', maxText);
   const lowered = pick.maxHeight < maxHeight - 1e-9;
   regenerate(
     false,
