@@ -71,6 +71,11 @@ let viewer: Viewer | undefined;
 try {
   viewer = new Viewer($('viewport'));
   if (import.meta.env.DEV) Object.assign(window, { viewer }); // inspect in the dev console
+  // In the stacked (phone) layout the preview sits above the controls: let the page scroll through it.
+  const stacked = window.matchMedia('(max-width: 860px)');
+  const v = viewer;
+  v.setScrollFriendly(stacked.matches);
+  stacked.addEventListener('change', (e) => v.setScrollFriendly(e.matches));
 } catch (e) {
   console.error(e);
   $('webgl-error').hidden = false;

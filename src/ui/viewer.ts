@@ -46,6 +46,8 @@ export class Viewer {
   private dirty = true;
   /** Frames actually rendered (for diagnostics and tests). */
   renders = 0;
+  /** See setScrollFriendly(). */
+  private scrollFriendly = false;
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -55,6 +57,15 @@ export class Viewer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
+    // Runs before OrbitControls' own wheel handler on the canvas: when the page should
+    // scroll, stop the event there so the browser scrolls instead of zooming the model.
+    container.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.scrollFriendly && !e.ctrlKey) e.stopPropagation();
+      },
+      { capture: true },
+    );
 
     this.scene.background = new THREE.Color(0x1f2733);
     this.scene.fog = new THREE.Fog(0x1f2733, 400, 1400);
@@ -98,6 +109,18 @@ export class Viewer {
 
   requestRender() {
     this.dirty = true;
+  }
+
+  /**
+   * Let the page scroll through the preview (stacked mobile layout): one finger and the
+   * plain mouse wheel scroll the page; two fingers rotate/zoom, Ctrl + wheel zooms.
+   */
+  setScrollFriendly(on: boolean) {
+    this.scrollFriendly = on;
+    this.renderer.domElement.style.touchAction = on ? 'pan-y' : 'none';
+    this.controls.touches = on
+      ? { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE }
+      : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
   }
 
   private resize() {
