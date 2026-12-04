@@ -340,3 +340,11 @@ test('the phone test dialog is modal: Tab stays inside, the page behind is inert
   expect(await page.locator('.panel').evaluate((el) => (el as HTMLElement).inert)).toBe(false);
   await expect(page.locator('[data-phone-test]')).toBeFocused();
 });
+
+test('focus goes Design → camera toolbar → Result, and the 3D canvas has a name', async ({ page }) => {
+  await expect(page.locator('#viewport canvas')).toHaveAttribute('role', 'img');
+  await expect(page.locator('#viewport canvas')).toHaveAttribute('aria-label', '3D preview of the city model');
+  await page.focus('#view-top');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#result'))).toBe(true);
+});

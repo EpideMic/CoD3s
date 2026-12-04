@@ -64,6 +64,8 @@ export class Viewer {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.domElement.setAttribute('role', 'img');
+    this.renderer.domElement.setAttribute('aria-label', '3D preview of the city model');
     container.appendChild(this.renderer.domElement);
     // Runs before OrbitControls' own wheel handler on the canvas: when the page should
     // scroll, stop the event there so the browser scrolls instead of zooming the model.
