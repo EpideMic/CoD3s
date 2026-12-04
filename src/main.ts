@@ -129,6 +129,9 @@ function syncSlider(key: NumKey, value: number) {
   input.dispatchEvent(new Event('input'));
 }
 
+/** Let the buildings rise when the next model appears (first load, new layout, new upload). */
+let animateNext = true;
+
 let timer: number | undefined;
 function schedule(delay = 120) {
   window.clearTimeout(timer);
@@ -215,23 +218,24 @@ function regenerate(refit: boolean, okMessage = '') {
   $('size-hint').textContent =
     `${params.moduleSize.toFixed(2)} mm per QR square. ` +
     (tiled
-      ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines).`
+      ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines, tiles labelled A1, A2, …).`
       : 'Fits your printer in one piece.');
   setMessage([okMessage, ...notes].filter(Boolean).join(' '), okMessage ? 'ok' : 'info');
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = false;
   $('dl-note').hidden = true;
 
   if (viewer) {
-    viewer.setModel(meshes.combined, params.baseThickness, meshes.footprint, meshes.height, refit);
+    viewer.setModel(meshes.combined, params.baseThickness, meshes.footprint, meshes.height, refit, animateNext);
+    animateNext = false;
     if (tiled) {
-      const inner = tiles.cuts.slice(1, -1);
-      viewer.setCuts(
-        inner.map((c) => c * params.moduleSize),
-        inner.map((r) => (city.size - r) * params.moduleSize),
+      viewer.setTiles(
+        tiles.cuts.map((c) => c * params.moduleSize),
         meshes.footprint,
         params.baseThickness + 0.01,
+        meshes.height + meshes.footprint * 0.03,
       );
     }
+    closePhoneTest();
     setScan(evaluate(model));
   } else {
     setScan({ kind: 'pending', html: 'Scan check unavailable (no WebGL).' });
@@ -319,13 +323,18 @@ function evaluate(model: Model): ScanResult {
     const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
     const topOk = top?.text === text && top.upright;
     const phoneOk = phone?.text === text && phone.upright;
+    const phoneTest =
+      '<button type="button" class="secondary fix" data-phone-test><span aria-hidden="true">📱</span> Test with your phone</button>';
     const fix = '<button type="button" class="secondary fix" data-fix><span aria-hidden="true">🛠</span> Fix it</button>';
     const phoneLine = phoneOk
       ? `<div class="sub" data-phone="ok">✓ Also decodes for a simulated phone ${phoneCm} cm above.</div>`
       : `<div class="sub" data-phone="fail">⚠ A simulated phone ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
         `Straight-down scans from farther away should still work. <b>Fix it</b> tries new layouts and, if needed, lower towers.</div>${fix}`;
     if (topOk) {
-      return { kind: phoneOk ? 'ok' : 'warn', html: `<b>Scannable ✓</b> from above: <span id="scan-text">${describe(text)}</span>${phoneLine}` };
+      return {
+        kind: phoneOk ? 'ok' : 'warn',
+        html: `<b>Scannable ✓</b> from above: <span id="scan-text">${describe(text)}</span>${phoneLine}${phoneTest}`,
+      };
     }
     if (top && top.text === text) return { kind: 'fail', html: `<b>Orientation ✗</b> the top view reads mirrored or rotated.${fix}` };
     if (top) return { kind: 'fail', html: `<b>Mismatch ✗</b> top view decodes to “${describe(top.text)}”${fix}` };
@@ -419,6 +428,29 @@ async function searchFix() {
   );
 }
 
+let phoneTestOpener: HTMLElement | undefined;
+
+/** Show the city exactly from above, flat and unlit, so a real phone can scan it off the screen. */
+function openPhoneTest(opener: HTMLElement) {
+  const m = state.model;
+  if (!m || !viewer) return;
+  const { img, size } = viewer.renderTop(m.meshes.combined, m.params.baseThickness, m.meshes.footprint, m.city.size);
+  const canvas = $<HTMLCanvasElement>('phone-canvas');
+  canvas.width = canvas.height = size;
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img), size, size), 0, 0);
+  phoneTestOpener = opener;
+  $('phone-test').hidden = false;
+  $('phone-test-close').focus();
+}
+
+function closePhoneTest() {
+  const el = $('phone-test');
+  if (el.hidden) return;
+  el.hidden = true;
+  if (phoneTestOpener?.isConnected) phoneTestOpener.focus();
+  phoneTestOpener = undefined;
+}
+
 function save(data: BlobPart, type: string, name: string) {
   const blob = new Blob([data], { type });
   const a = document.createElement('a');
@@ -491,6 +523,7 @@ async function handleImage(blob: Blob) {
     setMode(wifi ? 'wifi' : 'text');
     state.text = res.text;
     $<HTMLTextAreaElement>('text').value = res.text;
+    animateNext = true;
     regenerate(true, 'QR code decoded ✓ The model uses a freshly generated code with the same content.');
   } catch (e) {
     if (id === imageRequest) setMessage(e instanceof Error ? e.message : String(e), 'error');
@@ -551,6 +584,7 @@ seedEl.addEventListener('input', () => {
   schedule(250);
 });
 $('reroll').addEventListener('click', () => {
+  animateNext = true;
   seedEl.value = randomSeed();
   state.params = { ...state.params, seed: seedEl.value };
   regenerate(false);
@@ -593,7 +627,8 @@ $('dl-city').addEventListener('click', () => download('city'));
 $('dl-tiles').addEventListener('click', downloadTiles);
 $('scan').addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
-  if (target.closest('[data-cancel]')) fixCancelled = true;
+  if (target.closest('[data-phone-test]')) openPhoneTest(target.closest('button')!);
+  else if (target.closest('[data-cancel]')) fixCancelled = true;
   else if (target.closest('[data-fix]')) void autoFix();
 });
 for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
@@ -625,6 +660,10 @@ $('dl-base').addEventListener('click', () => download('base'));
 $('dl-buildings').addEventListener('click', () => download('buildings'));
 $('view-perspective').addEventListener('click', () => viewer?.view('perspective'));
 $('view-top').addEventListener('click', () => viewer?.view('top'));
+$('phone-test-close').addEventListener('click', closePhoneTest);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePhoneTest();
+});
 if (viewer) {
   viewer.onViewChange = (kind) => {
     $('view-perspective').setAttribute('aria-pressed', String(kind === 'perspective'));

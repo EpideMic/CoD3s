@@ -191,3 +191,22 @@ test('Fix it shows progress and can be cancelled without changing anything', asy
   await expect(page.locator('#seed')).toHaveValue('w9ajsn');
   await expect(page.locator('[data-cancel]')).toHaveCount(0);
 });
+
+test('Test with your phone shows a flat black-and-white top view', async ({ page }) => {
+  await page.click('[data-phone-test]');
+  await expect(page.locator('#phone-test')).toBeVisible();
+  await expect(page.locator('#phone-test-close')).toBeFocused();
+  // The canvas holds the same black-and-white render the scan check decodes.
+  const drawn = await page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('#phone-canvas')!;
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 50) dark++;
+    return { size: c.width, darkShare: dark / (px.length / 4) };
+  });
+  expect(drawn.size).toBeGreaterThan(300);
+  expect(drawn.darkShare).toBeGreaterThan(0.1);
+  expect(drawn.darkShare).toBeLessThan(0.7);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#phone-test')).toBeHidden();
+});

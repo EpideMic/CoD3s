@@ -143,6 +143,15 @@
           <button id="view-perspective" type="button" class="secondary" aria-pressed="true">City view</button>
           <button id="view-top" type="button" class="secondary" aria-pressed="false">Top view</button>
         </div>
+        <div id="phone-test" class="phone-test" role="dialog" aria-labelledby="phone-test-title" hidden>
+          <div class="phone-card">
+            <h3 id="phone-test-title">Scan this with your phone</h3>
+            <canvas id="phone-canvas" aria-label="The city seen from straight above"></canvas>
+            <p>This is the city exactly from above, as the printed model will look. Open your phone's camera and point it at the
+              screen. If nothing happens, turn up the brightness or step back a little.</p>
+            <button id="phone-test-close" type="button">Done</button>
+          </div>
+        </div>
         <p class="gesture-hint">Two fingers to rotate and zoom</p>
         <div id="webgl-error" class="webgl-error" hidden>
           WebGL is not available, so the 3D preview and scan check are disabled. STL export still works.

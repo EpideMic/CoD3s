@@ -214,3 +214,30 @@ button.secondary:hover { border-color: var(--accent); }
 .howto summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
 .howto summary:hover, .howto[open] summary { color: var(--text); }
 .howto .hint { margin-top: 6px; }
+
+.scan .fix + .fix { margin-left: 6px; }
+.phone-test {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(13, 17, 23, 0.82);
+  z-index: 5;
+}
+.phone-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, 100%);
+  max-height: 100%;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.phone-card h3 { margin: 0; font-size: 15px; }
+.phone-card p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.phone-card canvas { width: min(420px, 100%, 55vh); aspect-ratio: 1; height: auto; background: #fff; border-radius: 6px; image-rendering: pixelated; }

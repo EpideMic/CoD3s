@@ -3,9 +3,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Mesh } from '../core/mesh';
 import { decodeQr, type DecodedQr } from '../core/qr';
+import { tileName } from '../core/tiles';
 
 const WHITE = new THREE.Color(0xf4f2ec);
 const BLACK = new THREE.Color(0x161616);
+const ACCENT = 0xf5a524;
+/** Buildings rise from the ground over this many ms when a new layout appears. */
+const RISE_MS = 600;
 
 /** Non-indexed geometry with per-triangle colours: above the base plate = white. */
 export function cityGeometry(mesh: Mesh, baseZ: number, white = WHITE, black = BLACK, normals = true): THREE.BufferGeometry {
@@ -50,6 +54,8 @@ export class Viewer {
   onViewChange?: (kind: 'perspective' | 'top') => void;
   /** See setScrollFriendly(). */
   private scrollFriendly = false;
+  /** Running rise-up animation of the model, if any. */
+  private rise?: { start: number };
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -100,6 +106,12 @@ export class Viewer {
     const loop = () => {
       this.frame = requestAnimationFrame(loop);
       // update() returns true while the camera moves (including damping after a drag).
+      if (this.rise && this.model) {
+        const t = Math.min(1, (performance.now() - this.rise.start) / RISE_MS);
+        this.model.scale.z = 0.02 + 0.98 * (1 - (1 - t) ** 3); // ease-out cubic
+        if (t >= 1) this.rise = undefined;
+        this.dirty = true;
+      }
       if (this.controls.update() || this.dirty) {
         this.dirty = false;
         this.renders++;
@@ -135,14 +147,16 @@ export class Viewer {
   }
 
   /** Show a z-up mesh; the scene is y-up, so the model is rotated and centred. */
-  setModel(mesh: Mesh, baseZ: number, footprint: number, height: number, refit: boolean) {
+  setModel(mesh: Mesh, baseZ: number, footprint: number, height: number, refit: boolean, animate = false) {
     if (this.model) {
       this.scene.remove(this.model);
       this.model.geometry.dispose();
       for (const child of this.model.children) {
-        if (child instanceof THREE.LineSegments) {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Sprite) {
           child.geometry.dispose();
-          (child.material as THREE.Material).dispose();
+          const mat = child.material as THREE.SpriteMaterial;
+          mat.map?.dispose();
+          mat.dispose();
         }
       }
     } else {
@@ -156,6 +170,11 @@ export class Viewer {
     m.receiveShadow = true;
     this.scene.add(m);
     this.model = m;
+    this.rise = undefined;
+    if (animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      m.scale.z = 0.02;
+      this.rise = { start: performance.now() };
+    }
 
     const sizeChanged = Math.abs(footprint - this.footprint) > 1e-6;
     this.footprint = footprint;
@@ -173,17 +192,38 @@ export class Viewer {
     this.requestRender();
   }
 
-  /** Draw tile cut lines at the given X and Y positions (mm, model coordinates) over the model. */
-  setCuts(xs: number[], ys: number[], footprint: number, z: number) {
-    if (!this.model || xs.length + ys.length === 0) return;
+  /**
+   * Mark how a large model is split into tiles: orange bands along the cuts at height `z`
+   * and a label (A1, A2, …; row A = top edge as read from above) over each tile.
+   * `cuts` are the tile edges in mm from the left/top edge, including 0 and `footprint`.
+   */
+  setTiles(cuts: number[], footprint: number, z: number, labelZ: number) {
+    if (!this.model || cuts.length < 3) return;
+    const w = footprint * 0.008;
     const pts: number[] = [];
-    for (const x of xs) pts.push(x, 0, z, x, footprint, z);
-    for (const y of ys) pts.push(0, y, z, footprint, y, z);
+    const quad = (x0: number, y0: number, x1: number, y1: number) =>
+      pts.push(x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z);
+    for (const c of cuts.slice(1, -1)) {
+      quad(c - w / 2, 0, c + w / 2, footprint); // column cut (x)
+      quad(0, footprint - c - w / 2, footprint, footprint - c + w / 2); // row cut (y, measured from the top)
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xf5a524, depthTest: false }));
-    lines.renderOrder = 10;
-    this.model.add(lines);
+    const bands = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: ACCENT, depthTest: false, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    bands.renderOrder = 10;
+    this.model.add(bands);
+
+    const n = cuts.length - 1;
+    const size = Math.min(cuts[1] - cuts[0], footprint * 0.2) * 0.6;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(tileName(r, c)), depthTest: false, toneMapped: false, fog: false }));
+        label.position.set((cuts[c] + cuts[c + 1]) / 2, footprint - (cuts[r] + cuts[r + 1]) / 2, labelZ);
+        label.scale.set(size, size / 2, 1);
+        label.renderOrder = 11;
+        this.model.add(label);
+      }
+    }
     this.requestRender();
   }
 
@@ -216,6 +256,21 @@ export class Viewer {
     modules: number,
     phone?: { height: number; distanceFactor: number },
   ): DecodedQr | null {
+    const { img, size } = this.renderTop(mesh, baseZ, footprint, modules, phone);
+    return decodeQr(img, size, size, false);
+  }
+
+  /**
+   * The model seen from straight above in unlit black and white, as RGBA rows from the top:
+   * what the scan check decodes, and what the "test with your phone" view shows.
+   */
+  renderTop(
+    mesh: Mesh,
+    baseZ: number,
+    footprint: number,
+    modules: number,
+    phone?: { height: number; distanceFactor: number },
+  ): { img: Uint8ClampedArray; size: number } {
     const px = Math.min(1600, Math.max(400, modules * 8));
     const pad = Math.round(px * 0.05);
     const size = px + 2 * pad;
@@ -257,11 +312,31 @@ export class Viewer {
     const img = new Uint8ClampedArray(raw.length);
     const row = size * 4;
     for (let y = 0; y < size; y++) img.set(raw.subarray((size - 1 - y) * row, (size - y) * row), y * row);
-    return decodeQr(img, size, size, false);
+    return { img, size };
   }
 
   dispose() {
     cancelAnimationFrame(this.frame);
     this.renderer.dispose();
   }
+}
+
+/** A small rounded tag with dark text on the accent colour, for tile labels. */
+function labelTexture(text: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f5a524';
+  ctx.beginPath();
+  ctx.roundRect(4, 4, 120, 56, 18);
+  ctx.fill();
+  ctx.fillStyle = '#1b1405';
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 34);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
