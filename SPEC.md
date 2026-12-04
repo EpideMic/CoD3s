@@ -189,7 +189,7 @@ can colour per triangle exactly.
 - **D2** STL stays the main format (single-body + split STLs), keeping the output universally
   importable. A core-spec 3MF is added for multi-material printers only: one object with a
   black base and white buildings part (`basematerials` colours), plus
-  `Metadata/model_settings.config` so Bambu Studio / OrcaSlicer put the parts on filaments 1
+  `Metadata/model_settings.config` so Bambu Studio (tested) puts the parts on filaments 1
   and 2 (no printer or project settings are included). It deliberately carries no
   slicer-specific colour-change data: that would only work in some slicers and could fail
   silently (an all-black print), so single-extruder users keep the STL and the named layer.
