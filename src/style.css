@@ -189,6 +189,15 @@ button.secondary:hover { border-color: var(--accent); }
 
 .scan .fix { margin-top: 8px; }
 
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.presets button { padding: 4px 10px; font-size: 12px; border-radius: 999px; }
+.presets button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+
+.advanced { margin-top: 12px; }
+.advanced > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.advanced > summary:hover, .advanced[open] > summary { color: var(--text); }
+.advanced[open] > summary { margin-bottom: 6px; }
+
 .howto { margin-top: 12px; }
 .howto summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .howto summary:hover, .howto[open] summary { color: var(--text); }

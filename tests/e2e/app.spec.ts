@@ -24,10 +24,10 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
   expect(errors).toEqual([]);
-  // Only the QR code section starts expanded; open the rest so the tests can use them.
+  // Only the QR code section starts expanded; open everything (incl. Advanced) so the tests can use it.
   expect(await page.locator('details.section[open]').count()).toBe(1);
   await expect(page.locator('details.section[open] h2')).toHaveText('1 · QR code');
-  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('details.section').forEach((d) => (d.open = true)));
+  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('details').forEach((d) => (d.open = true)));
 });
 
 test('default model renders and is scannable', async ({ page }) => {
@@ -73,12 +73,12 @@ test('text input and parameters regenerate the model', async ({ page }) => {
   await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Skyline” (WPA)');
 
   await page.selectOption('#ecl', 'H');
-  await expect(page.locator('#stats')).toContainText('EC H');
+  await expect(page.locator('#stats')).toContainText('Maximum robustness');
 
   // The width is kept whatever the content; the module size follows.
   await page.fill('#width', '150');
   await expect(page.locator('#stats')).toContainText('Footprint150.0 × 150.0 mm');
-  const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+)Footprint/)![1]);
+  const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+) per side/)![1]);
   await expect(page.locator('#size-hint')).toContainText(`${(150 / n).toFixed(2)} mm per QR square`);
 
   const before = await page.locator('#stats').textContent();
@@ -116,9 +116,9 @@ test('Wi-Fi mode builds an escaped payload and keeps the password out of the fil
 
 test('content too large for the EC level falls back to a lower level', async ({ page }) => {
   await page.fill('#text', 'y'.repeat(2500)); // fits L (2953 B) but not M (2331 B)
-  await expect(page.locator('#message')).toContainText('Error correction lowered to L');
+  await expect(page.locator('#message')).toContainText('Robustness lowered to Low');
   await expect(page.locator('#ecl')).toHaveValue('L');
-  await expect(page.locator('#stats')).toContainText('EC L');
+  await expect(page.locator('#stats')).toContainText('Low robustness');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
 });
 

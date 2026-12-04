@@ -33,7 +33,7 @@ const CITY_SLIDERS: SliderDef[] = [
   { key: 'minHeight', label: 'Min building height', unit: 'mm' },
   { key: 'maxHeight', label: 'Max building height', unit: 'mm' },
   { key: 'downtown', label: 'Downtown effect', format: pct, hint: 'taller in the centre, lower at the edges' },
-  { key: 'maxBlockSize', label: 'Max block size', unit: 'modules', hint: 'largest building footprint' },
+  { key: 'maxBlockSize', label: 'Max block size', unit: 'squares', hint: 'largest building footprint' },
   { key: 'mergeChance', label: 'Block merging', format: pct, hint: 'how often squares join into bigger buildings' },
   { key: 'skyscraperChance', label: 'Skyscrapers', format: pct, hint: 'share of near-max-height towers' },
   { key: 'setbackChance', label: 'Setback towers', format: pct, hint: 'taller tower on top of a wider building' },
@@ -41,9 +41,10 @@ const CITY_SLIDERS: SliderDef[] = [
 const PRINT_SLIDERS: SliderDef[] = [
   { key: 'baseThickness', label: 'Base thickness (black)', unit: 'mm' },
   { key: 'layerHeight', label: 'Layer height', unit: 'mm', hint: 'all heights snap to this grid' },
-  { key: 'quietZone', label: 'Border width (quiet zone)', unit: 'modules', hint: 'scanners need ≥ 2, 4 is standard' },
+  { key: 'quietZone', label: 'Blank border', unit: 'squares', hint: 'plain margin scanners need: at least 2, 4 is standard' },
 ];
 const ECL_ORDER: ErrorCorrection[] = ['L', 'M', 'Q', 'H'];
+const ECL_NAME: Record<ErrorCorrection, string> = { L: 'Low', M: 'Medium', Q: 'High', H: 'Maximum' };
 const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-base', 'dl-buildings'];
 /** Fix search: seeds tried per height step, height factor per step, max attempts. */
 const FIX_SEEDS = 4;
@@ -164,7 +165,7 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
     try {
       const model = buildModel(text, ecl, params, state.width);
       if (ecl !== state.ecl) {
-        notes.push(`Error correction lowered to ${ecl} so the content fits.`);
+        notes.push(`Robustness lowered to ${ECL_NAME[ecl]} so the content fits.`);
         state.ecl = ecl;
         $<HTMLSelectElement>('ecl').value = ecl;
       }
@@ -233,10 +234,10 @@ function regenerate(refit: boolean, okMessage = '') {
   const layer = Math.round(params.baseThickness / params.layerHeight) + 1;
   const zTop = (params.baseThickness + params.layerHeight).toFixed(2);
   const stats: [string, string][] = [
-    ['QR version', `${qr.version} · EC ${qr.errorCorrection}`],
-    ['Modules', `${qr.size} + 2×${params.quietZone} = ${city.size}`],
+    ['QR code', `version ${qr.version} · ${ECL_NAME[qr.errorCorrection]} robustness`],
+    ['Squares', `${qr.size} + 2×${params.quietZone} border = ${city.size} per side`],
     ['Footprint', `${meshes.footprint.toFixed(1)} × ${meshes.footprint.toFixed(1)} mm`],
-    ['Module size', `${params.moduleSize.toFixed(2)} mm`],
+    ['Square size', `${params.moduleSize.toFixed(2)} mm`],
     ['Print pieces', tiled ? `${tiles.perAxis} × ${tiles.perAxis} tiles, ≤ ${tiles.maxEdge.toFixed(1)} mm each` : '1'],
     ['Height', `${meshes.height.toFixed(2)} mm`],
     ['Buildings', `${city.blocks.length}`],
@@ -365,7 +366,7 @@ async function autoFix() {
   const lowered = pick.maxHeight < maxHeight - 1e-9;
   regenerate(
     false,
-    `${found ? 'Fixed ✓' : 'Improved:'} new layout (seed ${pick.seed})` +
+    `${found ? 'Fixed ✓' : 'Improved:'} new layout (code ${pick.seed})` +
       (lowered ? `, max height lowered from ${maxHeight} to ${pick.maxHeight} mm.` : '.'),
   );
 }
@@ -552,10 +553,24 @@ for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const
     const v = Number(el.value);
     if (!el.value || !Number.isFinite(v) || v < Number(el.min)) return; // wait for a usable value
     state[key] = Math.min(Number(el.max), v);
+    syncPresets();
     markStale();
     schedule(300);
   });
 }
+const presets = [...document.querySelectorAll<HTMLButtonElement>('[data-width]')];
+function syncPresets() {
+  for (const b of presets) b.setAttribute('aria-pressed', String(Number(b.dataset.width) === state.width));
+}
+for (const b of presets) {
+  b.addEventListener('click', () => {
+    state.width = Number(b.dataset.width);
+    $<HTMLInputElement>('width').value = String(state.width);
+    syncPresets();
+    regenerate(false);
+  });
+}
+syncPresets();
 $('dl-base').addEventListener('click', () => download('base'));
 $('dl-buildings').addEventListener('click', () => download('buildings'));
 $('view-perspective').addEventListener('click', () => viewer?.view('perspective'));

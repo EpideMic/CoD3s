@@ -55,17 +55,18 @@
               <label class="check"><input id="wifi-hidden" type="checkbox" /> Hidden</label>
             </div>
           </div>
-          <div class="row">
-            <label class="field grow">
-              <span title="Higher levels survive more damage but need more, smaller squares">Error correction <small>· higher = more robust, bigger code</small></span>
+          <details class="advanced">
+            <summary>Advanced: robustness</summary>
+            <label class="field">
+              <span>Robustness <small>· higher survives scratches and dirt, but needs more, smaller squares</small></span>
               <select id="ecl">
-                <option value="L">L · 7 %</option>
-                <option value="M">M · 15 %</option>
-                <option value="Q" selected>Q · 25 %</option>
-                <option value="H">H · 30 %</option>
+                <option value="L">Low · 7 %</option>
+                <option value="M">Medium · 15 %</option>
+                <option value="Q" selected>High · 25 %</option>
+                <option value="H">Maximum · 30 %</option>
               </select>
             </label>
-          </div>
+          </details>
           <p id="message" class="message" role="status" aria-live="polite"></p>
         </details>
 
@@ -74,10 +75,10 @@
           <div id="city-controls" class="controls"></div>
           <div class="row">
             <label class="field grow">
-              <span title="Same seed + same settings = same city">Seed <small>· same seed = same city</small></span>
+              <span>Layout code <small>· same code + settings = same city</small></span>
               <input id="seed" type="text" spellcheck="false" />
             </label>
-            <button id="reroll" class="secondary" type="button" title="New random seed">🎲 Re-roll</button>
+            <button id="reroll" class="secondary" type="button" title="Pick a new random layout">🎲 New layout</button>
           </div>
         </details>
 
@@ -89,21 +90,29 @@
               <input id="width" type="number" min="10" max="3000" step="1" value="99" inputmode="decimal" />
             </label>
             <label class="field grow">
-              <span>Max print size (mm) <small>· your bed</small></span>
+              <span>Printer bed size (mm)</span>
               <input id="max-print" type="number" min="20" max="1000" step="1" value="250" inputmode="decimal" />
             </label>
           </div>
-          <p id="size-hint" class="slider-hint"></p>
-          <div id="print-controls" class="controls"></div>
-          <div class="row">
-            <label class="field grow">
-              <span>Border style</span>
-              <select id="quietZoneStyle">
-                <option value="city">Low buildings (suburbs)</option>
-                <option value="flat">Flat white border</option>
-              </select>
-            </label>
+          <div class="presets" role="group" aria-label="Size presets">
+            <button type="button" class="secondary" data-width="100" aria-label="Coaster, 100 mm">Coaster · 100</button>
+            <button type="button" class="secondary" data-width="200" aria-label="Sign, 200 mm">Sign · 200</button>
+            <button type="button" class="secondary" data-width="400" aria-label="Display, 400 mm">Display · 400</button>
           </div>
+          <p id="size-hint" class="slider-hint"></p>
+          <details class="advanced">
+            <summary>Advanced: layers, base and border</summary>
+            <div id="print-controls" class="controls"></div>
+            <div class="row">
+              <label class="field grow">
+                <span>Border style</span>
+                <select id="quietZoneStyle">
+                  <option value="city">Low buildings (suburbs)</option>
+                  <option value="flat">Flat white border</option>
+                </select>
+              </label>
+            </div>
+          </details>
         </details>
 
         <details class="section">
