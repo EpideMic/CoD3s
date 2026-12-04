@@ -198,21 +198,33 @@ test('Fix it shows progress and can be cancelled without changing anything', asy
   await expect(page.locator('[data-cancel]')).toHaveCount(0);
 });
 
-test('Test with your phone shows a flat black-and-white top view', async ({ page }) => {
+test('Test with your phone shows the lit 3D model from straight above, upright and fixed', async ({ page }) => {
   await page.click('[data-phone-test]');
   await expect(page.locator('#phone-test')).toBeVisible();
   await expect(page.locator('#phone-test-close')).toBeFocused();
-  // The canvas holds the same black-and-white render the scan check decodes.
   const drawn = await page.evaluate(() => {
     const c = document.querySelector<HTMLCanvasElement>('#phone-canvas')!;
-    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-    let dark = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i] < 50) dark++;
-    return { size: c.width, darkShare: dark / (px.length / 4) };
+    const n = c.width;
+    const px = c.getContext('2d')!.getImageData(0, 0, n, n).data;
+    const lum = (x: number, y: number) => px[(Math.floor(y * n) * n + Math.floor(x * n)) * 4];
+    // Lit and shaded: many grey levels, not the flat two-colour code.
+    const levels = new Set<number>();
+    for (let i = 0; i < px.length; i += 4) levels.add(px[i] >> 3);
+    // Centre of each finder square (dark base) at its expected place, seen from straight
+    // above with the code upright: top-left, top-right and bottom-left, none bottom-right.
+    const finder = (fx: number, fy: number) => lum(fx, fy) < 60;
+    return {
+      size: n,
+      levels: levels.size,
+      corners: [finder(0.25, 0.25), finder(0.75, 0.25), finder(0.25, 0.75)],
+    };
   });
   expect(drawn.size).toBeGreaterThan(300);
-  expect(drawn.darkShare).toBeGreaterThan(0.1);
-  expect(drawn.darkShare).toBeLessThan(0.7);
+  expect(drawn.levels).toBeGreaterThan(12);
+  expect(drawn.corners).toEqual([true, true, true]);
+  // A still picture: no orbit controls on it, so the angle cannot be changed.
+  expect(await page.locator('#phone-test canvas').count()).toBe(1);
+  expect(await page.locator('#phone-test').evaluate((el) => el.contains(document.querySelector('#viewport canvas')))).toBe(false);
   await page.keyboard.press('Escape');
   await expect(page.locator('#phone-test')).toBeHidden();
 });

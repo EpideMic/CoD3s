@@ -287,8 +287,50 @@ export class Viewer {
   }
 
   /**
+   * Draw the lit 3D model from straight above into `out` (`px` × `px`), as a phone held
+   * centred `distanceFactor` footprints over the print sees it: light, shadows and the tower
+   * walls that lean outwards towards the edges, upright as the code is read, with no tilt.
+   * Used by "Test with your phone"; the orbit view is left unchanged.
+   */
+  drawTopView(out: HTMLCanvasElement, distanceFactor: number, px = 1024): boolean {
+    if (!this.model) return false;
+    const s = this.footprint;
+    const dist = s * distanceFactor;
+    // Wide enough that the tallest towers at the corners stay in the picture, plus a margin.
+    const half = (s / 2) * 1.06;
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / Math.max(dist - this.height, s * 0.25)));
+    const cam = new THREE.PerspectiveCamera(fov, 1, s / 100, dist * 4);
+    // The scene is y-up and the code's top edge points to -z (see setModel), so look down
+    // with -z as "up" on screen: the code appears upright and unmirrored.
+    cam.position.set(0, dist, 0);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld();
+
+    // Tile cut marks and labels are planning aids, not part of the print.
+    const overlays = this.model.children.filter((c) => c.visible);
+    for (const c of overlays) c.visible = false;
+    const fog = this.scene.fog;
+    this.scene.fog = null;
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(px, px, false);
+    this.renderer.render(this.scene, cam);
+    // Copy in the same task as the render, before the drawing buffer is presented and cleared.
+    out.width = out.height = px;
+    out.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0, px, px);
+
+    for (const c of overlays) c.visible = true;
+    this.scene.fog = fog;
+    this.renderer.setPixelRatio(ratio);
+    this.resize();
+    this.renderer.render(this.scene, this.camera);
+    return true;
+  }
+
+  /**
    * The model seen from straight above in unlit black and white, as RGBA rows from the top:
-   * what the scan check decodes, and what the "test with your phone" view shows.
+   * what the scan check decodes.
    */
   renderTop(
     mesh: Mesh,

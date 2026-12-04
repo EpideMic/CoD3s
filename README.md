@@ -30,8 +30,9 @@ Specification: [SPEC.md](SPEC.md)
      tall towers hide streets. **🛠 Fix it** tries new layouts and, if needed, lower towers;
      **Keep my towers** only tries new layouts at the current height.
    - **Won't scan ✗** (red): do not print. Try **Fix it** or change the settings.
-   - **📱 Test with your phone** shows the city flat from straight above: scan it off the screen
-     with your real phone before printing.
+   - **📱 Test with your phone** shows the 3D city exactly from straight above, lit like the
+     preview and fixed in place (no tilting or zooming): scan it off the screen with your real
+     phone before printing.
 5. **Download and print.** The app tells you the exact layer for the colour change.
 
 ### Printing

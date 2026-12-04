@@ -624,14 +624,12 @@ async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
 
 let phoneTestOpener: HTMLElement | undefined;
 
-/** Show the city exactly from above, flat and unlit, so a real phone can scan it off the screen. */
+/** Show the 3D city as a still picture from exactly above, so a real phone can scan it off the screen. */
 function openPhoneTest(opener: HTMLElement) {
   const m = state.model;
-  if (!m || !viewer) return;
-  const { img, size } = viewer.renderTop(m.meshes.combined, m.params.baseThickness, m.meshes.footprint, m.city.size);
-  const canvas = $<HTMLCanvasElement>('phone-canvas');
-  canvas.width = canvas.height = size;
-  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img), size, size), 0, 0);
+  // A still picture of the real 3D model from straight above: upright, no tilt, and
+  // nothing to drag, so the phone sees exactly what it would see over the print.
+  if (!m || !viewer || !viewer.drawTopView($<HTMLCanvasElement>('phone-canvas'), PHONE_DISTANCE)) return;
   phoneTestOpener = opener;
   $('phone-test').hidden = false;
   setBehindDialogInert(true);
