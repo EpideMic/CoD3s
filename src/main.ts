@@ -1,0 +1,550 @@
+import './style.css';
+import { buildModel, fileStem, type Model } from './core/pipeline';
+import {
+  DEFAULT_ERROR_CORRECTION,
+  DEFAULT_PARAMS,
+  RANGES,
+  normalizeParams,
+  printWarnings,
+  snapNote,
+  type CityParams,
+  type ErrorCorrection,
+} from './core/params';
+import { meshToStl, stlByteLength } from './core/stl';
+import { buildTiles, tileLayout, type TileLayout } from './core/tiles';
+import { createZip } from './core/zip';
+import { randomSeed } from './core/rng';
+import { buildWifi, parseWifi, type WifiSecurity } from './core/wifi';
+import { Viewer } from './ui/viewer';
+import { decodeQrFromBlob } from './ui/image';
+
+type NumKey = keyof typeof RANGES;
+type Mode = 'text' | 'wifi';
+interface SliderDef {
+  key: NumKey;
+  label: string;
+  unit?: string;
+  hint?: string;
+  format?: (v: number) => string;
+}
+
+const pct = (v: number) => `${Math.round(v * 100)} %`;
+const CITY_SLIDERS: SliderDef[] = [
+  { key: 'minHeight', label: 'Min building height', unit: 'mm' },
+  { key: 'maxHeight', label: 'Max building height', unit: 'mm' },
+  { key: 'downtown', label: 'Downtown effect', format: pct, hint: 'taller in the centre, lower at the edges' },
+  { key: 'maxBlockSize', label: 'Max block size', unit: 'modules', hint: 'largest building footprint' },
+  { key: 'mergeChance', label: 'Block merging', format: pct, hint: 'how often squares join into bigger buildings' },
+  { key: 'skyscraperChance', label: 'Skyscrapers', format: pct, hint: 'share of near-max-height towers' },
+  { key: 'setbackChance', label: 'Setback towers', format: pct, hint: 'taller tower on top of a wider building' },
+];
+const PRINT_SLIDERS: SliderDef[] = [
+  { key: 'baseThickness', label: 'Base thickness (black)', unit: 'mm' },
+  { key: 'layerHeight', label: 'Layer height', unit: 'mm', hint: 'all heights snap to this grid' },
+  { key: 'quietZone', label: 'Border width (quiet zone)', unit: 'modules', hint: 'scanners need ≥ 2, 4 is standard' },
+];
+const ECL_ORDER: ErrorCorrection[] = ['L', 'M', 'Q', 'H'];
+const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-base', 'dl-buildings'];
+/** Fix search: seeds tried per height step, height factor per step, max attempts. */
+const FIX_SEEDS = 4;
+const FIX_STEP = 0.85;
+const FIX_MAX_TRIES = 28;
+/** Phone held this many footprints above the model for the perspective check. */
+const PHONE_DISTANCE = 2;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const state = {
+  mode: 'text' as Mode,
+  text: 'https://example.com',
+  ecl: DEFAULT_ERROR_CORRECTION as ErrorCorrection,
+  params: { ...DEFAULT_PARAMS, seed: randomSeed() } as CityParams,
+  /** Target model width (mm); the module size is derived from it. */
+  width: 99,
+  /** Largest printable edge (mm); larger models are split into tiles. */
+  maxPrint: 250,
+  model: undefined as Model | undefined,
+  tiles: undefined as TileLayout | undefined,
+};
+
+let viewer: Viewer | undefined;
+try {
+  viewer = new Viewer($('viewport'));
+} catch (e) {
+  console.error(e);
+  $('webgl-error').hidden = false;
+}
+
+function setMessage(text: string, kind: 'info' | 'error' | 'ok' = 'info') {
+  const el = $('message');
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+function buildSliders(container: HTMLElement, defs: SliderDef[]) {
+  for (const d of defs) {
+    const r = RANGES[d.key];
+    const wrap = document.createElement('label');
+    wrap.className = 'slider';
+    wrap.innerHTML =
+      `<span class="slider-head"><span>${d.label}</span><output></output></span>` +
+      (d.hint ? `<span class="slider-hint">${d.hint}</span>` : '');
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = `p-${d.key}`;
+    input.min = String(r.min);
+    input.max = String(r.max);
+    input.step = String(r.step);
+    input.value = String(state.params[d.key]);
+    const out = wrap.querySelector('output')!;
+    const show = () => {
+      const v = Number(input.value);
+      out.textContent = d.format ? d.format(v) : `${+v.toFixed(2)}${d.unit ? ' ' + d.unit : ''}`;
+    };
+    show();
+    input.addEventListener('input', () => {
+      show();
+      state.params = { ...state.params, [d.key]: Number(input.value) };
+      // Keep min ≤ max visibly in sync.
+      if (d.key === 'minHeight' && state.params.maxHeight < state.params.minHeight) syncSlider('maxHeight', state.params.minHeight);
+      if (d.key === 'maxHeight' && state.params.minHeight > state.params.maxHeight) syncSlider('minHeight', state.params.maxHeight);
+      markStale();
+      schedule();
+    });
+    wrap.appendChild(input);
+    container.appendChild(wrap);
+  }
+}
+
+function syncSlider(key: NumKey, value: number) {
+  const input = $<HTMLInputElement>(`p-${key}`);
+  input.value = String(value);
+  input.dispatchEvent(new Event('input'));
+}
+
+let timer: number | undefined;
+function schedule(delay = 120) {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => regenerate(false), delay);
+}
+
+/** Content from the active input mode; throws a user-facing message if incomplete. */
+function currentContent(): string {
+  if (state.mode === 'wifi') {
+    return buildWifi({
+      ssid: $<HTMLInputElement>('wifi-ssid').value,
+      password: $<HTMLInputElement>('wifi-pass').value,
+      security: $<HTMLSelectElement>('wifi-sec').value as WifiSecurity,
+      hidden: $<HTMLInputElement>('wifi-hidden').checked,
+    });
+  }
+  if (!state.text.trim()) throw new Error('Enter some content or upload a QR image.');
+  return state.text;
+}
+
+/** Mark the scan result and downloads as belonging to an outdated model. */
+function markStale() {
+  const el = $('scan');
+  el.classList.add('stale');
+  el.dataset.state = 'stale';
+  for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
+}
+
+/** Build with the chosen EC level, falling back to lower levels if the content does not fit. */
+function buildWithFallback(text: string, notes: string[], params: CityParams = state.params): Model {
+  const levels = ECL_ORDER.slice(0, ECL_ORDER.indexOf(state.ecl) + 1).reverse();
+  let lastError: unknown;
+  for (const ecl of levels) {
+    try {
+      const model = buildModel(text, ecl, params, state.width);
+      if (ecl !== state.ecl) {
+        notes.push(`Error correction lowered to ${ecl} so the content fits.`);
+        state.ecl = ecl;
+        $<HTMLSelectElement>('ecl').value = ecl;
+      }
+      return model;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+function regenerate(refit: boolean, okMessage = '') {
+  const notes: string[] = [];
+  let model: Model;
+  let tiles: TileLayout;
+  try {
+    model = buildWithFallback(currentContent(), notes);
+    tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
+  } catch (e) {
+    setMessage(e instanceof Error ? e.message : String(e), 'error');
+    markStale();
+    return;
+  }
+  state.model = model;
+  state.tiles = tiles;
+  const { meshes, params, qr, city } = model;
+  const note = snapNote(state.params, params);
+  if (note) notes.push(note);
+  if (Math.abs(meshes.footprint - state.width) > 0.05) {
+    notes.push(
+      `Width set to ${meshes.footprint.toFixed(1)} mm: the ${meshes.footprint > state.width ? 'smallest' : 'largest'} possible for this code ` +
+        `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
+    );
+  }
+  const tiled = tiles.perAxis > 1;
+  $('dl-tiles').hidden = !tiled;
+  $('dl-tiles').textContent = `⬇ ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
+  $('dl-city').classList.toggle('secondary', tiled);
+  $('size-hint').textContent =
+    `${params.moduleSize.toFixed(2)} mm per QR square. ` +
+    (tiled
+      ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines).`
+      : 'Fits your printer in one piece.');
+  setMessage([okMessage, ...notes].filter(Boolean).join(' '), okMessage ? 'ok' : 'info');
+  for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = false;
+
+  if (viewer) {
+    viewer.setModel(meshes.combined, params.baseThickness, meshes.footprint, meshes.height, refit);
+    if (tiled) {
+      const inner = tiles.cuts.slice(1, -1);
+      viewer.setCuts(
+        inner.map((c) => c * params.moduleSize),
+        inner.map((r) => (city.size - r) * params.moduleSize),
+        meshes.footprint,
+        params.baseThickness + 0.01,
+      );
+    }
+    setScan(evaluate(model));
+  } else {
+    setScan({ kind: 'pending', html: 'Scan check unavailable (no WebGL).' });
+  }
+  const warns = printWarnings(params);
+  $('warning').hidden = warns.length === 0;
+  $('warning').textContent = warns.join(' ');
+
+  const layer = Math.round(params.baseThickness / params.layerHeight) + 1;
+  const zTop = (params.baseThickness + params.layerHeight).toFixed(2);
+  const stats: [string, string][] = [
+    ['QR version', `${qr.version} · EC ${qr.errorCorrection}`],
+    ['Modules', `${qr.size} + 2×${params.quietZone} = ${city.size}`],
+    ['Footprint', `${meshes.footprint.toFixed(1)} × ${meshes.footprint.toFixed(1)} mm`],
+    ['Module size', `${params.moduleSize.toFixed(2)} mm`],
+    ['Print pieces', tiled ? `${tiles.perAxis} × ${tiles.perAxis} tiles, ≤ ${tiles.maxEdge.toFixed(1)} mm each` : '1'],
+    ['Height', `${meshes.height.toFixed(2)} mm`],
+    ['Buildings', `${city.blocks.length}`],
+    ['Triangles', meshes.combined.triangleCount.toLocaleString('en-US')],
+    ['STL size', `${(stlByteLength(meshes.combined.triangleCount) / 1048576).toFixed(2)} MB`],
+    ['Colour change', `layer ${layer} (Z = ${zTop} mm)`],
+  ];
+  $('stats').innerHTML = stats.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('print-hint').innerHTML =
+    `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
+    `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +
+    `(the first layer above the ${params.baseThickness.toFixed(2)} mm base). ` +
+    `Bambu Studio / OrcaSlicer: right-click the layer slider → <i>Add color change</i>. ` +
+    `PrusaSlicer: click <i>+</i> on the layer slider. Load white when the printer pauses.<br>` +
+    `<b>Multi-material (AMS/MMU):</b> import the <i>base</i> and <i>buildings</i> files together, answer <i>Yes</i> to ` +
+    `“load as a single object with multiple parts”, then assign black and white.` +
+    (tiled
+      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings files per tile plus <i>layout.txt</i>. Row A is the top edge ` +
+        `(as the code is read), column 1 the left edge. Print each tile, then glue them edge to edge on a flat surface.`
+      : '');
+}
+
+interface ScanResult {
+  kind: 'ok' | 'warn' | 'fail' | 'pending';
+  html: string;
+}
+
+function setScan({ kind, html }: ScanResult) {
+  const el = $('scan');
+  el.className = `scan ${kind}`;
+  el.dataset.state = kind;
+  el.innerHTML = html;
+}
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+/** Readable description of decoded content; Wi-Fi payloads are summarised without the password. */
+function describe(text: string): string {
+  const w = parseWifi(text);
+  if (!w) return escapeHtml(text);
+  return `Wi-Fi “${escapeHtml(w.ssid)}” (${w.security === 'nopass' ? 'open' : w.security}${w.hidden ? ', hidden' : ''})`;
+}
+
+/** Render the top-down and simulated-phone checks for a model (SPEC F20). */
+function evaluate(model: Model): ScanResult {
+  const { meshes, params, city, text } = model;
+  try {
+    const top = viewer!.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size);
+    const phone = viewer!.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size, {
+      height: meshes.height - params.baseThickness,
+      distanceFactor: PHONE_DISTANCE,
+    });
+    const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
+    const topOk = top?.text === text && top.upright;
+    const phoneOk = phone?.text === text && phone.upright;
+    const fix = '<button type="button" class="secondary fix" data-fix>🛠 Fix it</button>';
+    const phoneLine = phoneOk
+      ? `<div class="sub" data-phone="ok">✓ Also decodes for a simulated phone ${phoneCm} cm above.</div>`
+      : `<div class="sub" data-phone="fail">⚠ A simulated phone ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
+        `Straight-down scans from farther away should still work. <b>Fix it</b> tries new layouts and, if needed, lower towers.</div>${fix}`;
+    if (topOk) {
+      return { kind: phoneOk ? 'ok' : 'warn', html: `<b>Scannable ✓</b> from above: <span id="scan-text">${describe(text)}</span>${phoneLine}` };
+    }
+    if (top && top.text === text) return { kind: 'fail', html: `<b>Orientation ✗</b> the top view reads mirrored or rotated.${fix}` };
+    if (top) return { kind: 'fail', html: `<b>Mismatch ✗</b> top view decodes to “${describe(top.text)}”${fix}` };
+    return { kind: 'fail', html: `<b>Not scannable ✗</b> the top view could not be decoded.${fix}` };
+  } catch (e) {
+    console.error(e);
+    return { kind: 'pending', html: 'Scan check failed to run in this browser.' };
+  }
+}
+
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * Search for a variant that passes both scan checks (SPEC F20a): first new seeds at the
+ * current max height, then progressively lower max heights. Stops if the user changes input.
+ */
+async function autoFix() {
+  const start = state.model;
+  if (!start || !viewer) return;
+  const startParams = state.params;
+  const startText = state.text;
+  const startWidth = state.width;
+  const startedFailing = $('scan').dataset.state === 'fail';
+  const { minHeight, maxHeight } = start.params;
+  for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('[data-fix]')) {
+    btn.disabled = true;
+    btn.textContent = 'Searching…';
+  }
+  let content: string;
+  try {
+    content = currentContent();
+  } catch {
+    return;
+  }
+  let tries = 0;
+  let found: CityParams | undefined;
+  let fallback: CityParams | undefined; // a "warn" variant when starting from a failure
+  let h = maxHeight;
+  while (tries < FIX_MAX_TRIES && !found) {
+    for (let k = 0; k < FIX_SEEDS && tries < FIX_MAX_TRIES && !found; k++, tries++) {
+      await nextFrame();
+      if (state.params !== startParams || state.text !== startText || state.width !== startWidth) return;
+      const candidate = normalizeParams({ ...startParams, maxHeight: h, seed: randomSeed() });
+      const r = evaluate(buildWithFallback(content, [], candidate));
+      if (r.kind === 'ok') found = candidate;
+      else if (r.kind === 'warn') fallback ??= candidate;
+    }
+    if (h <= minHeight + 1e-9) break;
+    h = Math.max(minHeight, h * FIX_STEP);
+  }
+  const pick = found ?? (startedFailing ? fallback : undefined);
+  if (!pick) {
+    setScan(evaluate(start));
+    setMessage(`No fully scannable variant found in ${tries} tries. Try a larger model width, fewer skyscrapers or a lower max height.`, 'error');
+    return;
+  }
+  state.params = { ...startParams, maxHeight: pick.maxHeight, seed: pick.seed };
+  $<HTMLInputElement>('seed').value = pick.seed;
+  const maxEl = $<HTMLInputElement>('p-maxHeight');
+  maxEl.value = String(pick.maxHeight);
+  maxEl.parentElement!.querySelector('output')!.textContent = `${+pick.maxHeight.toFixed(2)} mm`;
+  const lowered = pick.maxHeight < maxHeight - 1e-9;
+  regenerate(
+    false,
+    `${found ? 'Fixed ✓' : 'Improved:'} new layout (seed ${pick.seed})` +
+      (lowered ? `, max height lowered from ${maxHeight} to ${pick.maxHeight} mm.` : '.'),
+  );
+}
+
+function save(data: BlobPart, type: string, name: string) {
+  const blob = new Blob([data], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  setMessage(`Saved ${name} (${(blob.size / 1048576).toFixed(2)} MB)`, 'ok');
+}
+
+function download(kind: 'city' | 'base' | 'buildings') {
+  const m = state.model;
+  if (!m) return;
+  const mesh = kind === 'city' ? m.meshes.combined : kind === 'base' ? m.meshes.base : m.meshes.buildings;
+  // The header deliberately omits the QR content (it may contain a Wi-Fi password).
+  save(meshToStl(mesh, `CoD3s QR skyline ${kind}`), 'model/stl', `${fileStem(m.text)}-${kind}.stl`);
+}
+
+function downloadTiles() {
+  const m = state.model;
+  const layout = state.tiles;
+  if (!m || !layout) return;
+  const stem = fileStem(m.text);
+  const tiles = buildTiles(m.city, m.params, layout);
+  const n = layout.perAxis;
+  const lines = [
+    `CoD3s QR skyline: ${n} x ${n} tiles, ${m.meshes.footprint.toFixed(1)} mm overall.`,
+    'Row A is the top edge when the code is read from above; column 1 is the left edge.',
+    `Colour change: layer ${Math.round(m.params.baseThickness / m.params.layerHeight) + 1} ` +
+      `at Z = ${(m.params.baseThickness + m.params.layerHeight).toFixed(2)} mm (layer height ${m.params.layerHeight} mm).`,
+    '',
+  ];
+  for (let r = 0; r < n; r++) lines.push(tiles.slice(r * n, (r + 1) * n).map((t) => t.name.padEnd(4)).join(' '));
+  lines.push('');
+  const entries = [];
+  for (const t of tiles) {
+    lines.push(`${t.name}: ${t.meshes.footprint.toFixed(1)} x ${t.meshes.depth.toFixed(1)} mm`);
+    for (const kind of ['city', 'base', 'buildings'] as const) {
+      const mesh = kind === 'city' ? t.meshes.combined : kind === 'base' ? t.meshes.base : t.meshes.buildings;
+      entries.push({ name: `${stem}-${t.name}-${kind}.stl`, data: new Uint8Array(meshToStl(mesh, `CoD3s QR skyline tile ${t.name} ${kind}`)) });
+    }
+  }
+  entries.unshift({ name: 'layout.txt', data: new TextEncoder().encode(lines.join('\r\n') + '\r\n') });
+  save(createZip(entries), 'application/zip', `${stem}-tiles.zip`);
+}
+
+function setMode(mode: Mode) {
+  state.mode = mode;
+  for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) r.checked = r.value === mode;
+  $('text-field').hidden = mode !== 'text';
+  $('wifi-fields').hidden = mode !== 'wifi';
+}
+
+let imageRequest = 0;
+async function handleImage(blob: Blob) {
+  const id = ++imageRequest;
+  setMessage('Reading QR code…');
+  try {
+    const res = await decodeQrFromBlob(blob);
+    if (id !== imageRequest) return; // superseded by a newer upload
+    const wifi = parseWifi(res.text);
+    if (wifi) {
+      $<HTMLInputElement>('wifi-ssid').value = wifi.ssid;
+      $<HTMLInputElement>('wifi-pass').value = wifi.password;
+      $<HTMLSelectElement>('wifi-sec').value = wifi.security;
+      $<HTMLInputElement>('wifi-hidden').checked = wifi.hidden;
+    }
+    setMode(wifi ? 'wifi' : 'text');
+    state.text = res.text;
+    $<HTMLTextAreaElement>('text').value = res.text;
+    regenerate(true, 'QR code decoded ✓ The model uses a freshly generated code with the same content.');
+  } catch (e) {
+    if (id === imageRequest) setMessage(e instanceof Error ? e.message : String(e), 'error');
+  }
+}
+
+// --- wiring ---------------------------------------------------------------
+buildSliders($('city-controls'), CITY_SLIDERS);
+buildSliders($('print-controls'), PRINT_SLIDERS);
+
+const textEl = $<HTMLTextAreaElement>('text');
+textEl.value = state.text;
+textEl.addEventListener('input', () => {
+  state.text = textEl.value;
+  markStale();
+  schedule(350);
+});
+for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
+  r.addEventListener('change', () => {
+    setMode(r.value as Mode);
+    regenerate(false);
+  });
+}
+for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
+  $(id).addEventListener(id === 'wifi-ssid' || id === 'wifi-pass' ? 'input' : 'change', () => {
+    markStale();
+    schedule(350);
+  });
+}
+
+const eclEl = $<HTMLSelectElement>('ecl');
+eclEl.value = state.ecl;
+eclEl.addEventListener('change', () => {
+  state.ecl = eclEl.value as ErrorCorrection;
+  regenerate(false);
+});
+
+const qzEl = $<HTMLSelectElement>('quietZoneStyle');
+qzEl.value = state.params.quietZoneStyle;
+qzEl.addEventListener('change', () => {
+  state.params = { ...state.params, quietZoneStyle: normalizeParams({ quietZoneStyle: qzEl.value as CityParams['quietZoneStyle'] }).quietZoneStyle };
+  regenerate(false);
+});
+
+const seedEl = $<HTMLInputElement>('seed');
+seedEl.value = state.params.seed;
+seedEl.addEventListener('input', () => {
+  state.params = { ...state.params, seed: seedEl.value };
+  markStale();
+  schedule(250);
+});
+$('reroll').addEventListener('click', () => {
+  seedEl.value = randomSeed();
+  state.params = { ...state.params, seed: seedEl.value };
+  regenerate(false);
+});
+
+const fileEl = $<HTMLInputElement>('file');
+fileEl.addEventListener('change', () => {
+  const f = fileEl.files?.[0];
+  if (f) void handleImage(f);
+  fileEl.value = '';
+});
+const drop = $('dropzone');
+drop.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    fileEl.click();
+  }
+});
+drop.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  drop.classList.add('over');
+});
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) void handleImage(f);
+});
+document.addEventListener('paste', (e) => {
+  const item = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'));
+  const f = item?.getAsFile();
+  if (f) {
+    e.preventDefault();
+    void handleImage(f);
+  }
+});
+
+$('dl-city').addEventListener('click', () => download('city'));
+$('dl-tiles').addEventListener('click', downloadTiles);
+$('scan').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('[data-fix]')) void autoFix();
+});
+for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
+  const el = $<HTMLInputElement>(id);
+  el.value = String(state[key]);
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    if (!el.value || !Number.isFinite(v) || v < Number(el.min)) return; // wait for a usable value
+    state[key] = Math.min(Number(el.max), v);
+    markStale();
+    schedule(300);
+  });
+}
+$('dl-base').addEventListener('click', () => download('base'));
+$('dl-buildings').addEventListener('click', () => download('buildings'));
+$('view-perspective').addEventListener('click', () => viewer?.view('perspective'));
+$('view-top').addEventListener('click', () => viewer?.view('top'));
+
+regenerate(true);

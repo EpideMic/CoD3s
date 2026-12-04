@@ -1,0 +1,156 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { parseStl } from '../../src/core/stl';
+
+const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
+
+async function downloadStl(page: Page, buttonId: string) {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click(`#${buttonId}`)]);
+  const path = await dl.path();
+  const bytes = await readFile(path!);
+  return { name: dl.suggestedFilename(), mesh: parseStl(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)) };
+}
+
+test.beforeEach(async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
+  expect(errors).toEqual([]);
+  // Only the QR code section starts expanded; open the rest so the tests can use them.
+  expect(await page.locator('details.section[open]').count()).toBe(1);
+  await expect(page.locator('details.section[open] h2')).toHaveText('1 · QR code');
+  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('details.section').forEach((d) => (d.open = true)));
+});
+
+test('default model renders and is scannable', async ({ page }) => {
+  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+  await expect(page.locator('#stats')).toContainText('99.0 × 99.0 mm');
+  await expect(page.locator('#stats')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
+  await expect(page.locator('#dl-tiles')).toBeHidden();
+});
+
+test('upload PNG → decode → scannable → download all STLs', async ({ page }) => {
+  await page.setInputFiles('#file', fixture('qr-url.png'));
+  await expect(page.locator('#message')).toContainText('QR code decoded ✓');
+  await expect(page.locator('#text')).toHaveValue('https://claude.ai/skyline-test');
+  await expect(page.locator('#scan-text')).toHaveText('https://claude.ai/skyline-test');
+
+  const city = await downloadStl(page, 'dl-city');
+  expect(city.name).toBe('claude-ai-skyline-test-city.stl');
+  expect(city.mesh.triangleCount).toBeGreaterThan(1000);
+  const base = await downloadStl(page, 'dl-base');
+  expect(base.name).toBe('claude-ai-skyline-test-base.stl');
+  expect(base.mesh.triangleCount).toBe(12);
+  const buildings = await downloadStl(page, 'dl-buildings');
+  expect(buildings.mesh.triangleCount).toBeGreaterThan(1000);
+
+  const tris = (await page.locator('#stats').textContent())!.match(/Triangles([\d,]+)/)![1].replace(/,/g, '');
+  expect(Number(tris)).toBe(city.mesh.triangleCount);
+});
+
+test('upload SVG QR', async ({ page }) => {
+  await page.setInputFiles('#file', fixture('qr-text.svg'));
+  await expect(page.locator('#scan-text')).toHaveText('Hello from an SVG');
+});
+
+test('non-QR image shows an error and keeps the model', async ({ page }) => {
+  await page.setInputFiles('#file', fixture('not-a-qr.svg'));
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#message')).toContainText('No QR code found');
+  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+});
+
+test('text input and parameters regenerate the model', async ({ page }) => {
+  await page.fill('#text', 'WIFI:S:Skyline;T:WPA;P:hunter22;;');
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Skyline” (WPA)');
+
+  await page.selectOption('#ecl', 'H');
+  await expect(page.locator('#stats')).toContainText('EC H');
+
+  // The width is kept whatever the content; the module size follows.
+  await page.fill('#width', '150');
+  await expect(page.locator('#stats')).toContainText('Footprint150.0 × 150.0 mm');
+  const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+)Footprint/)![1]);
+  await expect(page.locator('#size-hint')).toContainText(`${(150 / n).toFixed(2)} mm per QR square`);
+
+  const before = await page.locator('#stats').textContent();
+  await page.click('#reroll');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
+  expect(await page.locator('#seed').inputValue()).not.toBe('');
+  expect(before).toBeTruthy();
+});
+
+test('empty content is rejected', async ({ page }) => {
+  await page.fill('#text', '');
+  await expect(page.locator('#message')).toHaveText('Enter some content or upload a QR image.');
+});
+
+test('very tall towers trigger warnings but stay scannable from above', async ({ page }) => {
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#warning')).toBeVisible();
+  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+});
+
+test('Wi-Fi mode builds an escaped payload and keeps the password out of the file name', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  await page.fill('#wifi-ssid', 'Cafe Luna');
+  await page.fill('#wifi-pass', 'espresso;2024');
+  await expect(page.locator('#text')).toBeHidden();
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe Luna” (WPA)');
+  const city = await downloadStl(page, 'dl-city');
+  expect(city.name).toBe('wifi-cafe-luna-city.stl');
+  await expect(page.locator('#message')).toContainText('Saved wifi-cafe-luna-city.stl');
+});
+
+test('content too large for the EC level falls back to a lower level', async ({ page }) => {
+  await page.fill('#text', 'y'.repeat(2500)); // fits L (2953 B) but not M (2331 B)
+  await expect(page.locator('#message')).toContainText('Error correction lowered to L');
+  await expect(page.locator('#ecl')).toHaveValue('L');
+  await expect(page.locator('#stats')).toContainText('EC L');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
+});
+
+test('invalid content marks the result stale and disables downloads', async ({ page }) => {
+  await page.fill('#text', '   ');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'stale');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  await page.fill('#text', 'back again');
+  await expect(page.locator('#scan-text')).toHaveText('back again');
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await expect(page.locator('#message')).toHaveText('');
+});
+
+test('a model larger than the printer is split into tiles and downloaded as a ZIP', async ({ page }) => {
+  await page.fill('#width', '400');
+  await page.fill('#max-print', '250');
+  await expect(page.locator('#size-hint')).toContainText('split into 2 × 2 tiles');
+  await expect(page.locator('#dl-tiles')).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
+  expect(dl.suggestedFilename()).toBe('example-com-tiles.zip');
+  const zip = await readFile((await dl.path())!);
+  const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const eocd = zip.length - 22;
+  expect(dv.getUint32(eocd, true)).toBe(0x06054b50);
+  expect(dv.getUint16(eocd + 10, true)).toBe(1 + 4 * 3); // layout.txt + 4 tiles × (city, base, buildings)
+  const names: string[] = [];
+  for (let p = dv.getUint32(eocd + 16, true), i = 0; i < 13; i++) {
+    const len = dv.getUint16(p + 28, true);
+    names.push(zip.subarray(p + 46, p + 46 + len).toString('utf8'));
+    p += 46 + len;
+  }
+  expect(names).toContain('layout.txt');
+  expect(names).toContain('example-com-B2-buildings.stl');
+});
+
+test('Fix it resolves a phone-scan warning', async ({ page }) => {
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await page.click('[data-fix]');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok', { timeout: 60_000 });
+  await expect(page.locator('#message')).toContainText('Fixed ✓');
+  expect(Number(await page.locator('#p-maxHeight').inputValue())).toBeLessThanOrEqual(40);
+});
