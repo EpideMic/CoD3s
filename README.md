@@ -21,7 +21,9 @@ Specification: [SPEC.md](SPEC.md)
    the model is bigger, it is split into tiles (orange lines in the preview). Longer content
    needs more squares, so keep links short: the line under the content shows the code size
    live and suggests shortening once it gets dense.
-4. **Check the verdict card.** It gives one verdict, lists every issue (scan and print) under it
+4. **Check the Result area** (right column on wide screens, under the preview on mid-size
+   screens, a bar at the bottom on phones; tap *Details* there). It shows one verdict, lists every
+   issue (scan and print) under it
    and offers the actions that help:
    - **Scans ✓** (green): the model decodes from above, including for a simulated phone.
    - **Scans only from straight above ⚠** (yellow): a phone held close may struggle because

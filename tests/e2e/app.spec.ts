@@ -142,7 +142,7 @@ test('invalid content marks the result stale and disables downloads', async ({ p
   await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'stale');
   await expect(page.locator('#dl-city')).toBeDisabled();
-  await expect(page.locator('#dl-note')).toContainText('Fix the message');
+  await expect(page.locator('#dl-note')).toContainText('Fix the highlighted input');
   await page.fill('#text', 'back again');
   await expect(page.locator('#scan-text')).toHaveText('back again');
   await expect(page.locator('#dl-city')).toBeEnabled();
@@ -235,4 +235,49 @@ test('content size is shown live and long links get a shorten hint', async ({ pa
   await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'warn');
   await expect(page.locator('#content-size')).toContainText('Tracking parameters');
   await expect(page.locator('#content-size')).toContainText('A shorter link');
+});
+
+test('the result is always visible on desktop: verdict and download without opening anything', async ({ page }) => {
+  await page.reload();
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
+  await expect(page.locator('#result')).toBeVisible();
+  await expect(page.locator('#scan .verdict')).toBeVisible();
+  await expect(page.locator('#dl-city')).toBeVisible();
+  await expect(page.locator('#result-primary')).toBeHidden(); // the compact bar is for phones only
+});
+
+test('invalid input is marked on its field and explained in the result', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  await expect(page.locator('#message')).toContainText('Enter the network name');
+  await expect(page.locator('#wifi-ssid')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#result')).toHaveAttribute('data-reason', 'invalid');
+  await page.fill('#wifi-ssid', 'Cafe Luna');
+  await page.fill('#wifi-pass', 'espresso');
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe Luna” (WPA)');
+  await expect(page.locator('#wifi-ssid')).not.toHaveAttribute('aria-invalid', /.*/);
+});
+
+test.describe('phone layout', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test('a compact result bar sticks to the bottom with one primary action and details', async ({ page }) => {
+    const bar = page.locator('#result');
+    await expect(bar).toHaveCSS('position', 'sticky');
+    await expect(page.locator('#scan .verdict')).toBeInViewport();
+    await expect(page.locator('#result-detail')).toBeHidden();
+
+    await page.fill('#seed', 'w9ajsn');
+    await page.locator('#p-maxHeight').fill('40');
+    await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+    await expect(page.locator('#result-primary')).toHaveText(/Fix it/);
+    await expect(page.locator('[data-fix-layouts]')).toBeHidden();
+
+    await page.click('#result-toggle');
+    await expect(page.locator('#result-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('[data-fix-layouts]')).toBeVisible();
+    await expect(page.locator('#dl-city')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#result-detail')).toBeHidden();
+    await expect(page.locator('#result-toggle')).toBeFocused();
+  });
 });

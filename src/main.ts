@@ -167,7 +167,69 @@ function markStale(reason: 'updating' | 'invalid' = 'updating') {
   const note = $('dl-note');
   note.hidden = false;
   note.textContent =
-    reason === 'updating' ? 'Downloads unlock as soon as the preview is up to date.' : 'Fix the message in section 1 to unlock the downloads.';
+    reason === 'updating' ? 'Downloads unlock as soon as the preview is up to date.' : 'Fix the highlighted input to unlock the downloads.';
+  $('result').dataset.reason = reason;
+  syncResult();
+}
+
+/** The input an error message is about, so it can be marked invalid next to its field. */
+function fieldFor(message: string): HTMLElement {
+  if (/network name/i.test(message)) return $('wifi-ssid');
+  if (/Wi-Fi password/i.test(message)) return $('wifi-pass');
+  if (/print size|printer bed/i.test(message)) return $('max-print');
+  return $('text');
+}
+
+function setInvalid(field?: HTMLElement) {
+  for (const el of document.querySelectorAll('[aria-invalid="true"]')) {
+    el.removeAttribute('aria-invalid');
+    el.setAttribute('aria-describedby', (el.getAttribute('aria-describedby') ?? '').replace(/\s*message\b/, '').trim());
+  }
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', `${field.getAttribute('aria-describedby') ?? ''} message`.trim());
+}
+
+/**
+ * Mirror the verdict onto the Result area: its state, and on phones the compact bar's one
+ * primary action (Download when it scans, Fix it when it doesn't, Cancel while fixing).
+ */
+function syncResult() {
+  const result = $('result');
+  const scanState = $('scan').dataset.state ?? 'pending';
+  result.dataset.state = fixing ? 'fixing' : scanState;
+  const primary = $<HTMLButtonElement>('result-primary');
+  const tiled = (state.tiles?.perAxis ?? 1) > 1;
+  primary.hidden = false;
+  primary.disabled = false;
+  primary.dataset.action = '';
+  if (fixing) {
+    primary.textContent = fixProgress ? `Cancel (layout ${fixProgress})` : 'Cancel';
+    primary.dataset.action = 'cancel';
+  } else if (scanState === 'stale') {
+    if (result.dataset.reason === 'invalid') primary.hidden = true;
+    primary.textContent = 'Updating…';
+    primary.disabled = true;
+  } else if (scanState === 'warn' || scanState === 'fail') {
+    primary.innerHTML = '<span aria-hidden="true">🛠</span> Fix it';
+    primary.dataset.action = 'fix';
+  } else if (scanState === 'ok' || (scanState === 'pending' && state.model)) {
+    primary.innerHTML = `<span aria-hidden="true">⬇</span> ${tiled ? 'Tiles · ZIP' : 'Download STL'}`;
+    primary.dataset.action = tiled ? 'tiles' : 'city';
+  } else {
+    primary.textContent = 'Checking…';
+    primary.disabled = true;
+  }
+}
+
+function setResultExpanded(open: boolean) {
+  const result = $('result');
+  const toggle = $('result-toggle');
+  if (open) result.dataset.expanded = '';
+  else delete result.dataset.expanded;
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.textContent = open ? 'Hide details' : 'Details';
+  if (open) $('scan').querySelector<HTMLElement>('.verdict')?.focus();
 }
 
 /** Build with the chosen EC level, falling back to lower levels if the content does not fit. */
@@ -198,10 +260,13 @@ function regenerate(refit: boolean, okMessage = '') {
     model = buildWithFallback(currentContent(), notes);
     tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
   } catch (e) {
-    setMessage(e instanceof Error ? e.message : String(e), 'error');
+    const msg = e instanceof Error ? e.message : String(e);
+    setMessage(msg, 'error');
+    setInvalid(fieldFor(msg));
     markStale('invalid');
     return;
   }
+  setInvalid();
   state.model = model;
   state.tiles = tiles;
   const { meshes, params, qr, city } = model;
@@ -266,9 +331,12 @@ function regenerate(refit: boolean, okMessage = '') {
   const list = (rows: [string, string][]) => rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('stats-key').innerHTML = list(keyStats);
   $('stats-more').innerHTML = list(moreStats);
-  $('dl-city-hint').innerHTML = tiled
-    ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
-    : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`;
+  $('dl-city-hint').innerHTML =
+    ($('scan').dataset.state === 'fail' ? "<b>Not recommended: this model won't scan.</b> " : '') +
+    (tiled
+      ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
+      : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`);
+  syncResult();
   $('print-hint').innerHTML =
     `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
     `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +
@@ -317,7 +385,9 @@ function setScan({ kind, html }: ScanResult) {
   el.className = `scan ${kind}`;
   el.dataset.state = kind;
   el.innerHTML = `<div class="scan-body">${html}</div>`;
+  el.querySelector('.verdict')?.setAttribute('tabindex', '-1');
   announceScan(kind, el.textContent ?? '');
+  syncResult();
 }
 
 const SCAN_ANNOUNCEMENT: Record<Exclude<ScanResult['kind'], 'pending'>, string> = {
@@ -422,15 +492,20 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  */
 let fixing = false;
 let fixCancelled = false;
+/** "n/N" while Fix it searches, for the compact bar. */
+let fixProgress = '';
 
 async function autoFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   if (fixing) return;
   fixing = true;
   fixCancelled = false;
+  syncResult();
   try {
     await searchFix(keepTowers, clicked);
   } finally {
     fixing = false;
+    fixProgress = '';
+    syncResult();
   }
 }
 
@@ -449,10 +524,14 @@ async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
     return;
   }
   for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('.scan-actions button')) btn.disabled = true;
-  clicked.closest('.scan-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="secondary fix" data-cancel>Cancel</button>');
+  $('scan').querySelector('.scan-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="secondary fix" data-cancel>Cancel</button>');
   const maxTries = keepTowers ? FIX_KEEP_TOWERS_TRIES : FIX_MAX_TRIES;
   const progress = (n: number, height: number) => {
-    clicked.textContent = `Trying layout ${n}/${maxTries} · towers ≤ ${+height.toFixed(2)} mm…`;
+    const label = `Trying layout ${n}/${maxTries} · towers ≤ ${+height.toFixed(2)} mm…`;
+    const inCard = clicked.closest('#scan') ? clicked : $('scan').querySelector<HTMLButtonElement>('[data-fix]');
+    if (inCard) inCard.textContent = label;
+    fixProgress = `${n}/${maxTries}`;
+    syncResult();
   };
   let tries = 0;
   let found: CityParams | undefined;
@@ -736,7 +815,21 @@ $('view-perspective').addEventListener('click', () => viewer?.view('perspective'
 $('view-top').addEventListener('click', () => viewer?.view('top'));
 $('phone-test-close').addEventListener('click', closePhoneTest);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closePhoneTest();
+  if (e.key !== 'Escape') return;
+  if (!$('phone-test').hidden) closePhoneTest();
+  else if ($('result').dataset.expanded !== undefined) {
+    setResultExpanded(false);
+    $('result-toggle').focus();
+  }
+});
+$('result-toggle').addEventListener('click', () => setResultExpanded($('result').dataset.expanded === undefined));
+$('result-primary').addEventListener('click', () => {
+  const primary = $<HTMLButtonElement>('result-primary');
+  const action = primary.dataset.action;
+  if (action === 'cancel') fixCancelled = true;
+  else if (action === 'fix') void autoFix(false, primary);
+  else if (action === 'tiles') $('dl-tiles').click();
+  else if (action === 'city') $('dl-city').click();
 });
 if (viewer) {
   viewer.onViewChange = (kind) => {

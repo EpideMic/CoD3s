@@ -9,7 +9,7 @@
   </head>
   <body>
     <div class="app">
-      <aside class="panel">
+      <aside class="panel" aria-label="Design">
         <header class="brand">
           <img src="./favicon.svg" alt="" width="28" height="28" />
           <div>
@@ -68,7 +68,6 @@
               </select>
             </label>
           </details>
-          <p id="message" class="message" role="status" aria-live="polite"></p>
         </details>
 
         <details class="section">
@@ -115,11 +114,18 @@
             </div>
           </details>
         </details>
+      </aside>
 
-        <details class="section">
-          <summary><h2>4 · Check &amp; export</h2></summary>
-          <div id="scan" class="scan pending">Scan check pending…</div>
-          <p id="scan-live" class="sr-only" role="status" aria-live="polite"></p>
+      <aside id="result" class="result" aria-labelledby="result-title" data-state="pending">
+        <h2 id="result-title">Result</h2>
+        <div id="scan" class="scan pending">Scan check pending…</div>
+        <p id="scan-live" class="sr-only" role="status" aria-live="polite"></p>
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+        <div class="result-compact">
+          <button id="result-primary" type="button" disabled>Checking…</button>
+          <button id="result-toggle" class="secondary" type="button" aria-expanded="false" aria-controls="result-detail">Details</button>
+        </div>
+        <div id="result-detail" class="result-detail">
           <div id="stats">
             <dl id="stats-key" class="stats"></dl>
             <details class="tech">
@@ -144,7 +150,7 @@
             <summary>How to print</summary>
             <p class="hint" id="print-hint"></p>
           </details>
-        </details>
+        </div>
       </aside>
 
       <main class="stage">

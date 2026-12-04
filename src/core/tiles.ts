@@ -19,7 +19,7 @@ export interface TileLayout {
  */
 export function tileLayout(n: number, moduleSize: number, maxPrint: number): TileLayout {
   const maxPer = Math.floor(maxPrint / moduleSize + 1e-9);
-  if (maxPer < 1) throw new Error(`One QR square (${moduleSize.toFixed(1)} mm) is larger than the max print size.`);
+  if (maxPer < 1) throw new Error(`One QR square (${moduleSize.toFixed(1)} mm) is larger than the printer bed size.`);
   const perAxis = Math.ceil(n / maxPer);
   const cuts = Array.from({ length: perAxis + 1 }, (_, i) => Math.round((i * n) / perAxis));
   let widest = 0;
