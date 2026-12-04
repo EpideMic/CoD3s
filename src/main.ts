@@ -258,10 +258,20 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
   throw lastError;
 }
 
+/** Size fields whose typed value is out of range, with the message to show for them. */
+const badSize = new Map<HTMLInputElement, string>();
+
 function regenerate(refit: boolean, okMessage = '') {
   const notes: string[] = [];
   let model: Model;
   let tiles: TileLayout;
+  const [bad] = badSize;
+  if (bad) {
+    setMessage(bad[1], 'error');
+    setInvalid(bad[0]);
+    markStale('invalid');
+    return;
+  }
   try {
     model = buildWithFallback(currentContent(), notes);
     tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
@@ -792,13 +802,26 @@ $('scan').addEventListener('click', (e) => {
   else if (target.closest('[data-fix-layouts]')) void autoFix(true, target.closest('button')!);
   else if (target.closest('[data-fix]')) void autoFix(false, target.closest('button')!);
 });
-for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
+for (const [id, key, label] of [
+  ['width', 'width', 'Model width'],
+  ['max-print', 'maxPrint', 'Printer bed size'],
+] as const) {
   const el = $<HTMLInputElement>(id);
   el.value = String(state[key]);
   el.addEventListener('input', () => {
+    if (!el.value) return; // still typing
     const v = Number(el.value);
-    if (!el.value || !Number.isFinite(v) || v < Number(el.min)) return; // wait for a usable value
-    state[key] = Math.min(Number(el.max), v);
+    const min = Number(el.min);
+    const max = Number(el.max);
+    if (!Number.isFinite(v) || v < min || v > max) {
+      // Don't silently keep building with the old value while the field shows another one.
+      badSize.set(el, `${label} must be between ${min} and ${max} mm.`);
+      markStale();
+      schedule(300);
+      return;
+    }
+    badSize.delete(el);
+    state[key] = v;
     syncPresets();
     markStale();
     schedule(300);
@@ -811,6 +834,7 @@ function syncPresets() {
 for (const b of presets) {
   b.addEventListener('click', () => {
     state.width = Number(b.dataset.width);
+    badSize.delete($<HTMLInputElement>('width'));
     $<HTMLInputElement>('width').value = String(state.width);
     syncPresets();
     regenerate(false);

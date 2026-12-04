@@ -290,3 +290,19 @@ test('sliders are named for screen readers and announce their value with the uni
   await expect(max).toHaveAttribute('aria-valuetext', '20 mm');
   expect(await page.locator('.slider output[aria-hidden="true"]').count()).toBe(10);
 });
+
+test('out-of-range width or bed size is flagged instead of silently ignored', async ({ page }) => {
+  await page.fill('#max-print', '5');
+  await expect(page.locator('#message')).toHaveText('Printer bed size must be between 20 and 1000 mm.');
+  await expect(page.locator('#max-print')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  await page.fill('#width', '5000');
+  await page.fill('#max-print', '300');
+  await expect(page.locator('#message')).toHaveText('Model width must be between 10 and 3000 mm.');
+  await expect(page.locator('#width')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#max-print')).not.toHaveAttribute('aria-invalid', /.*/);
+  await page.click('[data-width="200"]');
+  await expect(page.locator('#width')).not.toHaveAttribute('aria-invalid', /.*/);
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await expect(page.locator('#stats-key')).toContainText('200.0 × 200.0 mm');
+});
