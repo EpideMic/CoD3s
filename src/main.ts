@@ -701,8 +701,12 @@ async function handleImage(blob: Blob) {
       $<HTMLInputElement>('wifi-hidden').checked = wifi.hidden;
     }
     setMode(wifi ? 'wifi' : 'text');
-    state.text = res.text;
-    $<HTMLTextAreaElement>('text').value = res.text;
+    // A Wi-Fi payload goes only into the Wi-Fi fields (password masked); copying it into the
+    // Link / text box would show the password in plain text after a tab switch.
+    if (!wifi) {
+      state.text = res.text;
+      $<HTMLTextAreaElement>('text').value = res.text;
+    }
     animateNext = true;
     regenerate(true, 'QR code decoded ✓ The model uses a freshly generated code with the same content.');
   } catch (e) {

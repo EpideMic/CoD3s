@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
 import { parseStl } from '../../src/core/stl';
 
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
@@ -314,4 +315,14 @@ test('a Wi-Fi code that is too big marks the visible password field, not the hid
   await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#wifi-pass')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#text')).not.toHaveAttribute('aria-invalid', /.*/);
+});
+
+test('an uploaded Wi-Fi QR fills only the Wi-Fi fields, never the Link / text box', async ({ page }) => {
+  const png = await QRCode.toBuffer(String.raw`WIFI:T:WPA;S:Guest\;Net;P:TopSecret!42;;`, { width: 400, margin: 4 });
+  await page.setInputFiles('#file', { name: 'wifi.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Guest;Net” (WPA)');
+  await expect(page.locator('#wifi-ssid')).toHaveValue('Guest;Net');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('type', 'password');
+  await page.getByText('Link / text', { exact: true }).click();
+  await expect(page.locator('#text')).not.toHaveValue(/TopSecret/);
 });
