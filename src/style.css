@@ -321,3 +321,6 @@ button.secondary:hover { border-color: var(--accent); }
   /* While typing on a phone, let the bar scroll away instead of sitting on top of the keyboard. */
   .app:has(.panel input:focus, .panel textarea:focus) .result { position: static; }
 }
+
+/* Fields named in an error message. */
+[aria-invalid='true'] { border-color: var(--err) !important; box-shadow: 0 0 0 1px var(--err); }

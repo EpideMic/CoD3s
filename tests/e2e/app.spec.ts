@@ -306,3 +306,12 @@ test('out-of-range width or bed size is flagged instead of silently ignored', as
   await expect(page.locator('#dl-city')).toBeEnabled();
   await expect(page.locator('#stats-key')).toContainText('200.0 × 200.0 mm');
 });
+
+test('a Wi-Fi code that is too big marks the visible password field, not the hidden textarea', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  await page.fill('#wifi-ssid', 'Cafe');
+  await page.fill('#wifi-pass', 'p'.repeat(3000));
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#text')).not.toHaveAttribute('aria-invalid', /.*/);
+});

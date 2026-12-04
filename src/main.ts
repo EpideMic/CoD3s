@@ -178,22 +178,32 @@ function markStale(reason: 'updating' | 'invalid' = 'updating') {
   syncResult();
 }
 
-/** The input an error message is about, so it can be marked invalid next to its field. */
-function fieldFor(message: string): HTMLElement {
-  if (/network name/i.test(message)) return $('wifi-ssid');
-  if (/Wi-Fi password/i.test(message)) return $('wifi-pass');
-  if (/print size|printer bed/i.test(message)) return $('max-print');
-  return $('text');
+/**
+ * The visible input(s) an error message is about, so they can be marked invalid. In Wi-Fi
+ * mode a content error (e.g. "too big") is about the Wi-Fi fields, never the hidden textarea.
+ */
+function fieldsFor(message: string): HTMLElement[] {
+  if (/network name/i.test(message)) return [$('wifi-ssid')];
+  if (/Wi-Fi password/i.test(message)) return [$('wifi-pass')];
+  if (/print size|printer bed/i.test(message)) return [$('max-print')];
+  if (state.mode === 'wifi') {
+    // Too much data: whichever of the two is long is the one to shorten.
+    const ssid = $<HTMLInputElement>('wifi-ssid');
+    const pass = $<HTMLInputElement>('wifi-pass');
+    return pass.value.length >= ssid.value.length ? [pass] : [ssid];
+  }
+  return [$('text')];
 }
 
-function setInvalid(field?: HTMLElement) {
+function setInvalid(...fields: HTMLElement[]) {
   for (const el of document.querySelectorAll('[aria-invalid="true"]')) {
     el.removeAttribute('aria-invalid');
     el.setAttribute('aria-describedby', (el.getAttribute('aria-describedby') ?? '').replace(/\s*message\b/, '').trim());
   }
-  if (!field) return;
-  field.setAttribute('aria-invalid', 'true');
-  field.setAttribute('aria-describedby', `${field.getAttribute('aria-describedby') ?? ''} message`.trim());
+  for (const field of fields) {
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', `${field.getAttribute('aria-describedby') ?? ''} message`.trim());
+  }
 }
 
 /**
@@ -278,7 +288,7 @@ function regenerate(refit: boolean, okMessage = '') {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     setMessage(msg, 'error');
-    setInvalid(fieldFor(msg));
+    setInvalid(...fieldsFor(msg));
     markStale('invalid');
     return;
   }
