@@ -35,7 +35,14 @@
           </label>
           <div id="wifi-fields" hidden>
             <label class="field"><span>Network name (SSID)</span><input id="wifi-ssid" type="text" spellcheck="false" autocomplete="off" /></label>
-            <label class="field"><span>Password</span><input id="wifi-pass" type="text" spellcheck="false" autocomplete="off" /></label>
+            <div class="field">
+              <label for="wifi-pass">Password</label>
+              <div class="pass">
+                <input id="wifi-pass" type="password" spellcheck="false" autocomplete="off" aria-describedby="wifi-pass-note" />
+                <button id="wifi-pass-toggle" class="secondary" type="button" aria-controls="wifi-pass">Show</button>
+              </div>
+              <small id="wifi-pass-note">Stays on this device: never uploaded, shown in the result or put in file names.</small>
+            </div>
             <div class="row">
               <label class="field grow">
                 <span>Security</span>

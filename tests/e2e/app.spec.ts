@@ -103,6 +103,10 @@ test('Wi-Fi mode builds an escaped payload and keeps the password out of the fil
   await page.getByText('Wi-Fi', { exact: true }).click();
   await page.fill('#wifi-ssid', 'Cafe Luna');
   await page.fill('#wifi-pass', 'espresso;2024');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('type', 'password');
+  await page.click('#wifi-pass-toggle');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('type', 'text');
+  await expect(page.locator('#wifi-pass-toggle')).toHaveText('Hide');
   await expect(page.locator('#text')).toBeHidden();
   await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe Luna” (WPA)');
   const city = await downloadStl(page, 'dl-city');

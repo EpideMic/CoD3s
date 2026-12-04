@@ -74,8 +74,8 @@ h2 {
 .dropzone span { color: var(--muted); font-size: 12px; }
 
 .field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
-.field > span { color: var(--muted); font-size: 12px; }
-textarea, input[type='text'], input[type='number'], select {
+.field > span, .field > label { color: var(--muted); font-size: 12px; }
+textarea, input[type='text'], input[type='password'], input[type='number'], select {
   width: 100%;
   font: inherit;
   color: var(--text);
@@ -88,6 +88,9 @@ textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; fon
 textarea:focus, input:focus, select:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 
 .row { display: flex; gap: 8px; align-items: flex-end; }
+.pass { display: flex; gap: 6px; }
+.pass input { flex: 1; min-width: 0; }
+.pass button { padding: 6px 12px; }
 .grow { flex: 1; }
 
 .controls { display: flex; flex-direction: column; gap: 8px; }

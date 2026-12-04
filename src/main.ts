@@ -467,6 +467,14 @@ for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
   });
 }
 
+const passEl = $<HTMLInputElement>('wifi-pass');
+const passToggle = $<HTMLButtonElement>('wifi-pass-toggle');
+passToggle.addEventListener('click', () => {
+  const show = passEl.type === 'password';
+  passEl.type = show ? 'text' : 'password';
+  passToggle.textContent = show ? 'Hide' : 'Show';
+});
+
 const eclEl = $<HTMLSelectElement>('ecl');
 eclEl.value = state.ecl;
 eclEl.addEventListener('change', () => {
