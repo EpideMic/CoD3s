@@ -326,3 +326,17 @@ test('an uploaded Wi-Fi QR fills only the Wi-Fi fields, never the Link / text bo
   await page.getByText('Link / text', { exact: true }).click();
   await expect(page.locator('#text')).not.toHaveValue(/TopSecret/);
 });
+
+test('the phone test dialog is modal: Tab stays inside, the page behind is inert', async ({ page }) => {
+  await page.click('[data-phone-test]');
+  await expect(page.locator('#phone-test')).toHaveAttribute('aria-modal', 'true');
+  await expect(page.locator('#phone-test-close')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#phone-test-close')).toBeFocused();
+  expect(await page.locator('.panel').evaluate((el) => (el as HTMLElement).inert)).toBe(true);
+  await page.keyboard.press('Escape');
+  expect(await page.locator('.panel').evaluate((el) => (el as HTMLElement).inert)).toBe(false);
+  await expect(page.locator('[data-phone-test]')).toBeFocused();
+});

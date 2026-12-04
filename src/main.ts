@@ -620,6 +620,7 @@ function openPhoneTest(opener: HTMLElement) {
   canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img), size, size), 0, 0);
   phoneTestOpener = opener;
   $('phone-test').hidden = false;
+  setBehindDialogInert(true);
   $('phone-test-close').focus();
 }
 
@@ -627,9 +628,28 @@ function closePhoneTest() {
   const el = $('phone-test');
   if (el.hidden) return;
   el.hidden = true;
+  setBehindDialogInert(false);
   if (phoneTestOpener?.isConnected) phoneTestOpener.focus();
   phoneTestOpener = undefined;
 }
+
+/** The phone test is modal: everything behind it is taken out of focus and the a11y tree. */
+function setBehindDialogInert(on: boolean) {
+  for (const el of document.querySelectorAll<HTMLElement>('.panel, #result, .stage > :not(#phone-test)')) el.inert = on;
+}
+
+/** Keep Tab / Shift+Tab inside the open phone test dialog. */
+function trapDialogFocus(e: KeyboardEvent) {
+  const dialog = $('phone-test');
+  if (e.key !== 'Tab' || dialog.hidden) return;
+  const items = [...dialog.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')];
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
+  e.preventDefault();
+  items[next].focus();
+}
+document.addEventListener('keydown', trapDialogFocus);
 
 function save(data: BlobPart, type: string, name: string) {
   const blob = new Blob([data], { type });
