@@ -70,6 +70,7 @@ const state = {
 let viewer: Viewer | undefined;
 try {
   viewer = new Viewer($('viewport'));
+  if (import.meta.env.DEV) Object.assign(window, { viewer }); // inspect in the dev console
 } catch (e) {
   console.error(e);
   $('webgl-error').hidden = false;

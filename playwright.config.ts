@@ -8,9 +8,11 @@ const externalBase = process.env.PW_BASE_URL;
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 60_000,
+  // CI runners render WebGL in software on few cores: one worker and more headroom there.
+  timeout: process.env.CI ? 120_000 : 60_000,
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 3,
+  workers: process.env.CI ? 1 : 3,
+  retries: process.env.CI ? 1 : 0,
   expect: { timeout: 20_000 },
   reporter: process.env.CI ? 'github' : 'list',
   use: {

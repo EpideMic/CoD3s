@@ -42,9 +42,13 @@ export class Viewer {
   private footprint = 100;
   private height = 20;
   private frame = 0;
+  /** Set when the scene changed; the loop only renders when needed (software WebGL is slow). */
+  private dirty = true;
+  /** Frames actually rendered (for diagnostics and tests). */
+  renders = 0;
 
   constructor(private container: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -79,12 +83,21 @@ export class Viewer {
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
+    this.controls.addEventListener('change', () => this.requestRender());
     const loop = () => {
       this.frame = requestAnimationFrame(loop);
-      this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      // update() returns true while the camera moves (including damping after a drag).
+      if (this.controls.update() || this.dirty) {
+        this.dirty = false;
+        this.renders++;
+        this.renderer.render(this.scene, this.camera);
+      }
     };
     loop();
+  }
+
+  requestRender() {
+    this.dirty = true;
   }
 
   private resize() {
@@ -93,6 +106,7 @@ export class Viewer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.requestRender();
   }
 
   /** Show a z-up mesh; the scene is y-up, so the model is rotated and centred. */
@@ -131,6 +145,7 @@ export class Viewer {
     cam.far = s * 4;
     cam.updateProjectionMatrix();
     if (refit || sizeChanged) this.view('perspective');
+    this.requestRender();
   }
 
   /** Draw tile cut lines at the given X and Y positions (mm, model coordinates) over the model. */
@@ -144,6 +159,7 @@ export class Viewer {
     const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xf5a524, depthTest: false }));
     lines.renderOrder = 10;
     this.model.add(lines);
+    this.requestRender();
   }
 
   view(kind: 'perspective' | 'top') {
@@ -159,6 +175,7 @@ export class Viewer {
     this.camera.far = s * 40;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+    this.requestRender();
   }
 
   /**

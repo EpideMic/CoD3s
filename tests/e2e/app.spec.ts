@@ -15,6 +15,12 @@ async function downloadStl(page: Page, buttonId: string) {
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // PW_CPU_THROTTLE=4 slows the page's CPU down to mimic small CI runners.
+  const throttle = Number(process.env.PW_CPU_THROTTLE || 0);
+  if (throttle > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+  }
   await page.goto('/');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
   expect(errors).toEqual([]);
