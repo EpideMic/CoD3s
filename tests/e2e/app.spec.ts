@@ -24,17 +24,31 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
   expect(errors).toEqual([]);
-  // Only the QR code section starts expanded; open the rest so the tests can use them.
+  // Only the QR code section starts expanded; open everything (incl. Advanced) so the tests can use it.
   expect(await page.locator('details.section[open]').count()).toBe(1);
   await expect(page.locator('details.section[open] h2')).toHaveText('1 · QR code');
-  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('details.section').forEach((d) => (d.open = true)));
+  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('details').forEach((d) => (d.open = true)));
 });
 
 test('default model renders and is scannable', async ({ page }) => {
   await expect(page.locator('#scan-text')).toHaveText('https://example.com');
   await expect(page.locator('#stats')).toContainText('99.0 × 99.0 mm');
-  await expect(page.locator('#stats')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
+  await expect(page.locator('#stats-key')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
+  await expect(page.locator('#dl-city-hint')).toContainText('layer 13');
+  // Only the key facts are visible up front; the rest is under "Technical details".
+  await expect(page.locator('#stats-key dt')).toHaveText(['Footprint', 'Height', 'Print pieces', 'Colour change']);
+  await expect(page.locator('#stats-more')).toContainText('Triangles');
   await expect(page.locator('#dl-tiles')).toBeHidden();
+});
+
+test('screen readers hear the verdict and the selected view', async ({ page }) => {
+  await expect(page.locator('#scan-live')).toHaveText(/^Scan check: scans from above/);
+  await expect(page.locator('#scan')).not.toHaveAttribute('aria-live', /.*/);
+  await expect(page.locator('#view-perspective')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#view-top');
+  await expect(page.locator('#view-top')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-perspective')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#dl-city')).toHaveAccessibleName('STL · complete model');
 });
 
 test('upload PNG → decode → scannable → download all STLs', async ({ page }) => {
@@ -73,12 +87,12 @@ test('text input and parameters regenerate the model', async ({ page }) => {
   await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Skyline” (WPA)');
 
   await page.selectOption('#ecl', 'H');
-  await expect(page.locator('#stats')).toContainText('EC H');
+  await expect(page.locator('#stats')).toContainText('Maximum robustness');
 
   // The width is kept whatever the content; the module size follows.
   await page.fill('#width', '150');
   await expect(page.locator('#stats')).toContainText('Footprint150.0 × 150.0 mm');
-  const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+)Footprint/)![1]);
+  const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+) per side/)![1]);
   await expect(page.locator('#size-hint')).toContainText(`${(150 / n).toFixed(2)} mm per QR square`);
 
   const before = await page.locator('#stats').textContent();
@@ -95,7 +109,8 @@ test('empty content is rejected', async ({ page }) => {
 
 test('very tall towers trigger warnings but stay scannable from above', async ({ page }) => {
   await page.locator('#p-maxHeight').fill('40');
-  await expect(page.locator('#warning')).toBeVisible();
+  // Print warnings are listed in the same verdict card, not in a separate box.
+  await expect(page.locator('#scan [data-issue="print"]')).toContainText('× the square size');
   await expect(page.locator('#scan-text')).toHaveText('https://example.com');
 });
 
@@ -103,6 +118,10 @@ test('Wi-Fi mode builds an escaped payload and keeps the password out of the fil
   await page.getByText('Wi-Fi', { exact: true }).click();
   await page.fill('#wifi-ssid', 'Cafe Luna');
   await page.fill('#wifi-pass', 'espresso;2024');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('type', 'password');
+  await page.click('#wifi-pass-toggle');
+  await expect(page.locator('#wifi-pass')).toHaveAttribute('type', 'text');
+  await expect(page.locator('#wifi-pass-toggle')).toHaveText('Hide');
   await expect(page.locator('#text')).toBeHidden();
   await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe Luna” (WPA)');
   const city = await downloadStl(page, 'dl-city');
@@ -112,9 +131,9 @@ test('Wi-Fi mode builds an escaped payload and keeps the password out of the fil
 
 test('content too large for the EC level falls back to a lower level', async ({ page }) => {
   await page.fill('#text', 'y'.repeat(2500)); // fits L (2953 B) but not M (2331 B)
-  await expect(page.locator('#message')).toContainText('Error correction lowered to L');
+  await expect(page.locator('#message')).toContainText('Robustness lowered to Low');
   await expect(page.locator('#ecl')).toHaveValue('L');
-  await expect(page.locator('#stats')).toContainText('EC L');
+  await expect(page.locator('#stats')).toContainText('Low robustness');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
 });
 
@@ -123,10 +142,12 @@ test('invalid content marks the result stale and disables downloads', async ({ p
   await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'stale');
   await expect(page.locator('#dl-city')).toBeDisabled();
+  await expect(page.locator('#dl-note')).toContainText('Fix the message');
   await page.fill('#text', 'back again');
   await expect(page.locator('#scan-text')).toHaveText('back again');
   await expect(page.locator('#dl-city')).toBeEnabled();
   await expect(page.locator('#message')).toHaveText('');
+  await expect(page.locator('#dl-note')).toBeHidden();
 });
 
 test('a model larger than the printer is split into tiles and downloaded as a ZIP', async ({ page }) => {
@@ -159,4 +180,59 @@ test('Fix it resolves a phone-scan warning', async ({ page }) => {
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok', { timeout: 60_000 });
   await expect(page.locator('#message')).toContainText('Fixed ✓');
   expect(Number(await page.locator('#p-maxHeight').inputValue())).toBeLessThanOrEqual(40);
+});
+
+test('Fix it shows progress and can be cancelled without changing anything', async ({ page }) => {
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  // Start and cancel in the same task: the search checks for Cancel before its first try.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('[data-fix]')!.click();
+    document.querySelector<HTMLButtonElement>('[data-cancel]')!.click();
+  });
+  await expect(page.locator('#message')).toHaveText('Fix it cancelled. Nothing was changed.');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await expect(page.locator('#seed')).toHaveValue('w9ajsn');
+  await expect(page.locator('[data-cancel]')).toHaveCount(0);
+});
+
+test('Test with your phone shows a flat black-and-white top view', async ({ page }) => {
+  await page.click('[data-phone-test]');
+  await expect(page.locator('#phone-test')).toBeVisible();
+  await expect(page.locator('#phone-test-close')).toBeFocused();
+  // The canvas holds the same black-and-white render the scan check decodes.
+  const drawn = await page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('#phone-canvas')!;
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 50) dark++;
+    return { size: c.width, darkShare: dark / (px.length / 4) };
+  });
+  expect(drawn.size).toBeGreaterThan(300);
+  expect(drawn.darkShare).toBeGreaterThan(0.1);
+  expect(drawn.darkShare).toBeLessThan(0.7);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#phone-test')).toBeHidden();
+});
+
+test('the verdict card names the problem and Keep my towers never lowers them', async ({ page }) => {
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await expect(page.locator('#scan .verdict')).toHaveText('Scans only from straight above ⚠');
+  await expect(page.locator('#scan [data-issue="phone"]')).toBeVisible();
+  await expect(page.locator('#scan .fix-note')).toContainText('lowers the towers only if');
+  await page.click('[data-fix-layouts]');
+  await expect(page.locator('#message')).toHaveText(/Fixed ✓|No layout at this tower height/, { timeout: 60_000 });
+  await expect(page.locator('#p-maxHeight')).toHaveValue('40');
+});
+
+test('content size is shown live and long links get a shorten hint', async ({ page }) => {
+  await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'ok');
+  await expect(page.locator('#content-size')).toContainText('QR version 2 · 25×25 squares');
+  await page.fill('#text', 'https://www.example-shop.com/products/summer-collection-2026?utm_source=print&utm_campaign=skyline');
+  await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'warn');
+  await expect(page.locator('#content-size')).toContainText('Tracking parameters');
+  await expect(page.locator('#content-size')).toContainText('A shorter link');
 });

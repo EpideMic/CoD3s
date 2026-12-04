@@ -92,10 +92,10 @@ export function printWarnings(p: CityParams): string[] {
   const out: string[] = [];
   const ratio = p.maxHeight / p.moduleSize;
   if (ratio > 4) {
-    out.push(`Max height is ${(Math.ceil(ratio * 10) / 10).toFixed(1)}× the module size. Towers this slender may hide streets when scanned at an angle and can be fragile to print.`);
+    out.push(`Max height is ${(Math.ceil(ratio * 10) / 10).toFixed(1)}× the square size. Towers this slender may hide streets when scanned at an angle and can be fragile to print.`);
   }
   if (p.moduleSize < 2) {
-    out.push(`Modules under 2 mm are close to the limit of a 0.4 mm nozzle: streets and towers may print poorly and scan with low contrast.`);
+    out.push(`QR squares under 2 mm are close to the limit of a 0.4 mm nozzle: streets and towers may print poorly and scan with low contrast.`);
   }
   return out;
 }

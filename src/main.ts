@@ -33,7 +33,7 @@ const CITY_SLIDERS: SliderDef[] = [
   { key: 'minHeight', label: 'Min building height', unit: 'mm' },
   { key: 'maxHeight', label: 'Max building height', unit: 'mm' },
   { key: 'downtown', label: 'Downtown effect', format: pct, hint: 'taller in the centre, lower at the edges' },
-  { key: 'maxBlockSize', label: 'Max block size', unit: 'modules', hint: 'largest building footprint' },
+  { key: 'maxBlockSize', label: 'Max block size', unit: 'squares', hint: 'largest building footprint' },
   { key: 'mergeChance', label: 'Block merging', format: pct, hint: 'how often squares join into bigger buildings' },
   { key: 'skyscraperChance', label: 'Skyscrapers', format: pct, hint: 'share of near-max-height towers' },
   { key: 'setbackChance', label: 'Setback towers', format: pct, hint: 'taller tower on top of a wider building' },
@@ -41,14 +41,17 @@ const CITY_SLIDERS: SliderDef[] = [
 const PRINT_SLIDERS: SliderDef[] = [
   { key: 'baseThickness', label: 'Base thickness (black)', unit: 'mm' },
   { key: 'layerHeight', label: 'Layer height', unit: 'mm', hint: 'all heights snap to this grid' },
-  { key: 'quietZone', label: 'Border width (quiet zone)', unit: 'modules', hint: 'scanners need ≥ 2, 4 is standard' },
+  { key: 'quietZone', label: 'Blank border', unit: 'squares', hint: 'plain margin scanners need: at least 2, 4 is standard' },
 ];
 const ECL_ORDER: ErrorCorrection[] = ['L', 'M', 'Q', 'H'];
+const ECL_NAME: Record<ErrorCorrection, string> = { L: 'Low', M: 'Medium', Q: 'High', H: 'Maximum' };
 const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-base', 'dl-buildings'];
 /** Fix search: seeds tried per height step, height factor per step, max attempts. */
 const FIX_SEEDS = 4;
 const FIX_STEP = 0.85;
 const FIX_MAX_TRIES = 28;
+/** "Keep my towers": layouts tried at the current max height. */
+const FIX_KEEP_TOWERS_TRIES = 12;
 /** Phone held this many footprints above the model for the perspective check. */
 const PHONE_DISTANCE = 2;
 
@@ -71,6 +74,11 @@ let viewer: Viewer | undefined;
 try {
   viewer = new Viewer($('viewport'));
   if (import.meta.env.DEV) Object.assign(window, { viewer }); // inspect in the dev console
+  // In the stacked (phone) layout the preview sits above the controls: let the page scroll through it.
+  const stacked = window.matchMedia('(max-width: 860px)');
+  const v = viewer;
+  v.setScrollFriendly(stacked.matches);
+  stacked.addEventListener('change', (e) => v.setScrollFriendly(e.matches));
 } catch (e) {
   console.error(e);
   $('webgl-error').hidden = false;
@@ -123,6 +131,9 @@ function syncSlider(key: NumKey, value: number) {
   input.dispatchEvent(new Event('input'));
 }
 
+/** Let the buildings rise when the next model appears (first load, new layout, new upload). */
+let animateNext = true;
+
 let timer: number | undefined;
 function schedule(delay = 120) {
   window.clearTimeout(timer);
@@ -143,12 +154,20 @@ function currentContent(): string {
   return state.text;
 }
 
-/** Mark the scan result and downloads as belonging to an outdated model. */
-function markStale() {
+/**
+ * Mark the scan result and downloads as belonging to an outdated model, and say why:
+ * either a rebuild is on its way or the input has to be fixed first.
+ */
+function markStale(reason: 'updating' | 'invalid' = 'updating') {
   const el = $('scan');
   el.classList.add('stale');
   el.dataset.state = 'stale';
+  el.dataset.note = reason === 'updating' ? 'Updating preview…' : 'Waiting for valid input';
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
+  const note = $('dl-note');
+  note.hidden = false;
+  note.textContent =
+    reason === 'updating' ? 'Downloads unlock as soon as the preview is up to date.' : 'Fix the message in section 1 to unlock the downloads.';
 }
 
 /** Build with the chosen EC level, falling back to lower levels if the content does not fit. */
@@ -159,7 +178,7 @@ function buildWithFallback(text: string, notes: string[], params: CityParams = s
     try {
       const model = buildModel(text, ecl, params, state.width);
       if (ecl !== state.ecl) {
-        notes.push(`Error correction lowered to ${ecl} so the content fits.`);
+        notes.push(`Robustness lowered to ${ECL_NAME[ecl]} so the content fits.`);
         state.ecl = ecl;
         $<HTMLSelectElement>('ecl').value = ecl;
       }
@@ -180,7 +199,7 @@ function regenerate(refit: boolean, okMessage = '') {
     tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
   } catch (e) {
     setMessage(e instanceof Error ? e.message : String(e), 'error');
-    markStale();
+    markStale('invalid');
     return;
   }
   state.model = model;
@@ -194,52 +213,62 @@ function regenerate(refit: boolean, okMessage = '') {
         `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
     );
   }
+  const sizeHint = contentSizeHint(qr.version, qr.size, params.moduleSize, model.text);
+  $('content-size').textContent = sizeHint.text;
+  $('content-size').dataset.level = sizeHint.level;
   const tiled = tiles.perAxis > 1;
   $('dl-tiles').hidden = !tiled;
-  $('dl-tiles').textContent = `⬇ ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
+  $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =
     `${params.moduleSize.toFixed(2)} mm per QR square. ` +
     (tiled
-      ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines).`
+      ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines, tiles labelled A1, A2, …).`
       : 'Fits your printer in one piece.');
   setMessage([okMessage, ...notes].filter(Boolean).join(' '), okMessage ? 'ok' : 'info');
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = false;
+  $('dl-note').hidden = true;
 
   if (viewer) {
-    viewer.setModel(meshes.combined, params.baseThickness, meshes.footprint, meshes.height, refit);
+    viewer.setModel(meshes.combined, params.baseThickness, meshes.footprint, meshes.height, refit, animateNext);
+    animateNext = false;
     if (tiled) {
-      const inner = tiles.cuts.slice(1, -1);
-      viewer.setCuts(
-        inner.map((c) => c * params.moduleSize),
-        inner.map((r) => (city.size - r) * params.moduleSize),
+      viewer.setTiles(
+        tiles.cuts.map((c) => c * params.moduleSize),
         meshes.footprint,
         params.baseThickness + 0.01,
+        meshes.height + meshes.footprint * 0.03,
       );
     }
+    closePhoneTest();
     setScan(evaluate(model));
   } else {
     setScan({ kind: 'pending', html: 'Scan check unavailable (no WebGL).' });
   }
-  const warns = printWarnings(params);
-  $('warning').hidden = warns.length === 0;
-  $('warning').textContent = warns.join(' ');
 
   const layer = Math.round(params.baseThickness / params.layerHeight) + 1;
   const zTop = (params.baseThickness + params.layerHeight).toFixed(2);
-  const stats: [string, string][] = [
-    ['QR version', `${qr.version} · EC ${qr.errorCorrection}`],
-    ['Modules', `${qr.size} + 2×${params.quietZone} = ${city.size}`],
+  // What a maker needs to decide and print; everything else stays under "Technical details".
+  const keyStats: [string, string][] = [
     ['Footprint', `${meshes.footprint.toFixed(1)} × ${meshes.footprint.toFixed(1)} mm`],
-    ['Module size', `${params.moduleSize.toFixed(2)} mm`],
-    ['Print pieces', tiled ? `${tiles.perAxis} × ${tiles.perAxis} tiles, ≤ ${tiles.maxEdge.toFixed(1)} mm each` : '1'],
     ['Height', `${meshes.height.toFixed(2)} mm`],
+    ['Print pieces', tiled ? `${tiles.perAxis} × ${tiles.perAxis} tiles, ≤ ${tiles.maxEdge.toFixed(1)} mm each` : '1'],
+    ['Colour change', `layer ${layer} (Z = ${zTop} mm)`],
+  ];
+  const moreStats: [string, string][] = [
+    ['QR code', `version ${qr.version} · ${ECL_NAME[qr.errorCorrection]} robustness`],
+    ['Squares', `${qr.size} + 2×${params.quietZone} border = ${city.size} per side`],
+    ['Square size', `${params.moduleSize.toFixed(2)} mm`],
     ['Buildings', `${city.blocks.length}`],
     ['Triangles', meshes.combined.triangleCount.toLocaleString('en-US')],
     ['STL size', `${(stlByteLength(meshes.combined.triangleCount) / 1048576).toFixed(2)} MB`],
-    ['Colour change', `layer ${layer} (Z = ${zTop} mm)`],
   ];
-  $('stats').innerHTML = stats.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  const list = (rows: [string, string][]) => rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('stats-key').innerHTML = list(keyStats);
+  $('stats-more').innerHTML = list(moreStats);
+  $('dl-city-hint').innerHTML = tiled
+    ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
+    : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`;
   $('print-hint').innerHTML =
     `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
     `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +
@@ -254,6 +283,30 @@ function regenerate(refit: boolean, okMessage = '') {
       : '');
 }
 
+/** QR versions up to this one are small and scan easily; above DENSE_VERSION we warn. */
+const EASY_VERSION = 4;
+const DENSE_VERSION = 7;
+
+/**
+ * Live feedback under the content: how big the code got and, once it gets dense, why and
+ * how to shorten it. Longer content means more, smaller squares, which scan less reliably
+ * and leave less room between towers.
+ */
+function contentSizeHint(version: number, size: number, moduleSize: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
+  const base = `QR version ${version} · ${size}×${size} squares, ${moduleSize.toFixed(1)} mm each at this width.`;
+  if (version <= EASY_VERSION) return { level: 'ok', text: `${base} Small and easy to scan.` };
+  const isUrl = /^https?:\/\//i.test(text);
+  const tracking = isUrl && /[?&](utm_|fbclid|gclid)/i.test(text) ? ' Tracking parameters (utm_…) add a lot of length.' : '';
+  const shorter = isUrl
+    ? 'A shorter link, for example a short redirect on your own domain, needs fewer, bigger squares and scans more reliably.'
+    : parseWifi(text)
+      ? 'A shorter network name or password makes the code smaller.'
+      : 'Shorter text needs fewer, bigger squares and scans more reliably.';
+  return version <= DENSE_VERSION
+    ? { level: 'info', text: `${base} Getting dense.${tracking} ${shorter}` }
+    : { level: 'warn', text: `${base} Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
+}
+
 interface ScanResult {
   kind: 'ok' | 'warn' | 'fail' | 'pending';
   html: string;
@@ -263,7 +316,22 @@ function setScan({ kind, html }: ScanResult) {
   const el = $('scan');
   el.className = `scan ${kind}`;
   el.dataset.state = kind;
-  el.innerHTML = html;
+  el.innerHTML = `<div class="scan-body">${html}</div>`;
+  announceScan(kind, el.textContent ?? '');
+}
+
+const SCAN_ANNOUNCEMENT: Record<Exclude<ScanResult['kind'], 'pending'>, string> = {
+  ok: 'Scan check: scans from above and for a phone held close.',
+  warn: 'Scan check: scans only from straight above. A phone held close may struggle. Fix it is available.',
+  fail: "Scan check: won't scan. Do not print this. Fix it is available.",
+};
+let lastAnnouncement = '';
+/** The visible card is re-rendered on every change; screen readers only hear when the verdict changes. */
+function announceScan(kind: ScanResult['kind'], text: string) {
+  const msg = kind === 'pending' ? text : SCAN_ANNOUNCEMENT[kind];
+  if (msg === lastAnnouncement) return;
+  lastAnnouncement = msg;
+  $('scan-live').textContent = msg;
 }
 
 function escapeHtml(s: string) {
@@ -277,7 +345,20 @@ function describe(text: string): string {
   return `Wi-Fi “${escapeHtml(w.ssid)}” (${w.security === 'nopass' ? 'open' : w.security}${w.hidden ? ', hidden' : ''})`;
 }
 
-/** Render the top-down and simulated-phone checks for a model (SPEC F20). */
+const FIX_NOTE =
+  '<p class="fix-note"><b>Fix it</b> tries new layouts first and lowers the towers only if that is not enough. ' +
+  '<b>Keep my towers</b> only tries new layouts at the current height.</p>';
+const FIX_BUTTONS =
+  '<button type="button" class="fix" data-fix><span aria-hidden="true">🛠</span> Fix it</button>' +
+  '<button type="button" class="secondary fix" data-fix-layouts>Keep my towers, new layouts only</button>';
+const PHONE_TEST_BUTTON =
+  '<button type="button" class="secondary fix" data-phone-test><span aria-hidden="true">📱</span> Test with your phone</button>';
+
+/**
+ * Render the top-down and simulated-phone checks for a model (SPEC F20) as one verdict card:
+ * a headline (Scans ✓ / Scans only from straight above ⚠ / Won't scan ✗), the issues behind
+ * it, including print warnings, and the actions that can help.
+ */
 function evaluate(model: Model): ScanResult {
   const { meshes, params, city, text } = model;
   try {
@@ -289,17 +370,44 @@ function evaluate(model: Model): ScanResult {
     const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
     const topOk = top?.text === text && top.upright;
     const phoneOk = phone?.text === text && phone.upright;
-    const fix = '<button type="button" class="secondary fix" data-fix>🛠 Fix it</button>';
-    const phoneLine = phoneOk
-      ? `<div class="sub" data-phone="ok">✓ Also decodes for a simulated phone ${phoneCm} cm above.</div>`
-      : `<div class="sub" data-phone="fail">⚠ A simulated phone ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
-        `Straight-down scans from farther away should still work. <b>Fix it</b> tries new layouts and, if needed, lower towers.</div>${fix}`;
+    const issues: string[] = [];
+    let kind: ScanResult['kind'];
+    let head: string;
     if (topOk) {
-      return { kind: phoneOk ? 'ok' : 'warn', html: `<b>Scannable ✓</b> from above: <span id="scan-text">${describe(text)}</span>${phoneLine}` };
+      kind = phoneOk ? 'ok' : 'warn';
+      head = phoneOk ? 'Scans ✓' : 'Scans only from straight above ⚠';
+      if (!phoneOk) {
+        issues.push(
+          `<li data-issue="phone">A phone held about ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
+            `Scanning straight down from farther away should still work.</li>`,
+        );
+      }
+    } else {
+      kind = 'fail';
+      head = "Won't scan ✗ · don't print this";
+      issues.push(
+        top && top.text === text
+          ? '<li data-issue="top">From above the code reads mirrored or rotated.</li>'
+          : top
+            ? `<li data-issue="top">From above it decodes to “${describe(top.text)}” instead.</li>`
+            : `<li data-issue="top">From above the code can't be decoded.</li>`,
+      );
     }
-    if (top && top.text === text) return { kind: 'fail', html: `<b>Orientation ✗</b> the top view reads mirrored or rotated.${fix}` };
-    if (top) return { kind: 'fail', html: `<b>Mismatch ✗</b> top view decodes to “${describe(top.text)}”${fix}` };
-    return { kind: 'fail', html: `<b>Not scannable ✗</b> the top view could not be decoded.${fix}` };
+    for (const w of printWarnings(params)) issues.push(`<li data-issue="print">${escapeHtml(w)}</li>`);
+    const content = topOk
+      ? `<div class="sub">Reads as <span id="scan-text">${describe(text)}</span>` +
+        (phoneOk ? `, also for a phone held about ${phoneCm} cm above.` : ' from straight above.') +
+        '</div>'
+      : '';
+    const fixable = kind !== 'ok';
+    return {
+      kind,
+      html:
+        `<div class="verdict">${head}</div>${content}` +
+        (issues.length ? `<ul class="issues">${issues.join('')}</ul>` : '') +
+        (fixable ? FIX_NOTE : '') +
+        `<div class="scan-actions">${fixable ? FIX_BUTTONS : ''}${topOk ? PHONE_TEST_BUTTON : ''}</div>`,
+    };
   } catch (e) {
     console.error(e);
     return { kind: 'pending', html: 'Scan check failed to run in this browser.' };
@@ -312,7 +420,21 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  * Search for a variant that passes both scan checks (SPEC F20a): first new seeds at the
  * current max height, then progressively lower max heights. Stops if the user changes input.
  */
-async function autoFix() {
+let fixing = false;
+let fixCancelled = false;
+
+async function autoFix(keepTowers: boolean, clicked: HTMLButtonElement) {
+  if (fixing) return;
+  fixing = true;
+  fixCancelled = false;
+  try {
+    await searchFix(keepTowers, clicked);
+  } finally {
+    fixing = false;
+  }
+}
+
+async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   const start = state.model;
   if (!start || !viewer) return;
   const startParams = state.params;
@@ -320,36 +442,50 @@ async function autoFix() {
   const startWidth = state.width;
   const startedFailing = $('scan').dataset.state === 'fail';
   const { minHeight, maxHeight } = start.params;
-  for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('[data-fix]')) {
-    btn.disabled = true;
-    btn.textContent = 'Searching…';
-  }
   let content: string;
   try {
     content = currentContent();
   } catch {
     return;
   }
+  for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('.scan-actions button')) btn.disabled = true;
+  clicked.closest('.scan-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="secondary fix" data-cancel>Cancel</button>');
+  const maxTries = keepTowers ? FIX_KEEP_TOWERS_TRIES : FIX_MAX_TRIES;
+  const progress = (n: number, height: number) => {
+    clicked.textContent = `Trying layout ${n}/${maxTries} · towers ≤ ${+height.toFixed(2)} mm…`;
+  };
   let tries = 0;
   let found: CityParams | undefined;
   let fallback: CityParams | undefined; // a "warn" variant when starting from a failure
   let h = maxHeight;
-  while (tries < FIX_MAX_TRIES && !found) {
-    for (let k = 0; k < FIX_SEEDS && tries < FIX_MAX_TRIES && !found; k++, tries++) {
+  const perStep = keepTowers ? maxTries : FIX_SEEDS;
+  while (tries < maxTries && !found) {
+    for (let k = 0; k < perStep && tries < maxTries && !found; k++, tries++) {
       await nextFrame();
       if (state.params !== startParams || state.text !== startText || state.width !== startWidth) return;
+      if (fixCancelled) {
+        setScan(evaluate(start));
+        setMessage('Fix it cancelled. Nothing was changed.');
+        return;
+      }
       const candidate = normalizeParams({ ...startParams, maxHeight: h, seed: randomSeed() });
+      progress(tries + 1, candidate.maxHeight);
       const r = evaluate(buildWithFallback(content, [], candidate));
       if (r.kind === 'ok') found = candidate;
       else if (r.kind === 'warn') fallback ??= candidate;
     }
-    if (h <= minHeight + 1e-9) break;
+    if (keepTowers || h <= minHeight + 1e-9) break;
     h = Math.max(minHeight, h * FIX_STEP);
   }
   const pick = found ?? (startedFailing ? fallback : undefined);
   if (!pick) {
     setScan(evaluate(start));
-    setMessage(`No fully scannable variant found in ${tries} tries. Try a larger model width, fewer skyscrapers or a lower max height.`, 'error');
+    setMessage(
+      keepTowers
+        ? `No layout at this tower height scans for the simulated phone in ${tries} tries. Use Fix it to also lower the towers, or make the model wider.`
+        : `No fully scannable variant found in ${tries} tries. Try a larger model width, fewer skyscrapers or a lower max height.`,
+      'error',
+    );
     return;
   }
   state.params = { ...startParams, maxHeight: pick.maxHeight, seed: pick.seed };
@@ -360,9 +496,32 @@ async function autoFix() {
   const lowered = pick.maxHeight < maxHeight - 1e-9;
   regenerate(
     false,
-    `${found ? 'Fixed ✓' : 'Improved:'} new layout (seed ${pick.seed})` +
+    `${found ? 'Fixed ✓' : 'Improved:'} new layout (code ${pick.seed})` +
       (lowered ? `, max height lowered from ${maxHeight} to ${pick.maxHeight} mm.` : '.'),
   );
+}
+
+let phoneTestOpener: HTMLElement | undefined;
+
+/** Show the city exactly from above, flat and unlit, so a real phone can scan it off the screen. */
+function openPhoneTest(opener: HTMLElement) {
+  const m = state.model;
+  if (!m || !viewer) return;
+  const { img, size } = viewer.renderTop(m.meshes.combined, m.params.baseThickness, m.meshes.footprint, m.city.size);
+  const canvas = $<HTMLCanvasElement>('phone-canvas');
+  canvas.width = canvas.height = size;
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img), size, size), 0, 0);
+  phoneTestOpener = opener;
+  $('phone-test').hidden = false;
+  $('phone-test-close').focus();
+}
+
+function closePhoneTest() {
+  const el = $('phone-test');
+  if (el.hidden) return;
+  el.hidden = true;
+  if (phoneTestOpener?.isConnected) phoneTestOpener.focus();
+  phoneTestOpener = undefined;
 }
 
 function save(data: BlobPart, type: string, name: string) {
@@ -437,6 +596,7 @@ async function handleImage(blob: Blob) {
     setMode(wifi ? 'wifi' : 'text');
     state.text = res.text;
     $<HTMLTextAreaElement>('text').value = res.text;
+    animateNext = true;
     regenerate(true, 'QR code decoded ✓ The model uses a freshly generated code with the same content.');
   } catch (e) {
     if (id === imageRequest) setMessage(e instanceof Error ? e.message : String(e), 'error');
@@ -467,6 +627,14 @@ for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
   });
 }
 
+const passEl = $<HTMLInputElement>('wifi-pass');
+const passToggle = $<HTMLButtonElement>('wifi-pass-toggle');
+passToggle.addEventListener('click', () => {
+  const show = passEl.type === 'password';
+  passEl.type = show ? 'text' : 'password';
+  passToggle.textContent = show ? 'Hide' : 'Show';
+});
+
 const eclEl = $<HTMLSelectElement>('ecl');
 eclEl.value = state.ecl;
 eclEl.addEventListener('change', () => {
@@ -489,6 +657,7 @@ seedEl.addEventListener('input', () => {
   schedule(250);
 });
 $('reroll').addEventListener('click', () => {
+  animateNext = true;
   seedEl.value = randomSeed();
   state.params = { ...state.params, seed: seedEl.value };
   regenerate(false);
@@ -530,7 +699,11 @@ document.addEventListener('paste', (e) => {
 $('dl-city').addEventListener('click', () => download('city'));
 $('dl-tiles').addEventListener('click', downloadTiles);
 $('scan').addEventListener('click', (e) => {
-  if ((e.target as HTMLElement).closest('[data-fix]')) void autoFix();
+  const target = e.target as HTMLElement;
+  if (target.closest('[data-phone-test]')) openPhoneTest(target.closest('button')!);
+  else if (target.closest('[data-cancel]')) fixCancelled = true;
+  else if (target.closest('[data-fix-layouts]')) void autoFix(true, target.closest('button')!);
+  else if (target.closest('[data-fix]')) void autoFix(false, target.closest('button')!);
 });
 for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
   const el = $<HTMLInputElement>(id);
@@ -539,13 +712,37 @@ for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const
     const v = Number(el.value);
     if (!el.value || !Number.isFinite(v) || v < Number(el.min)) return; // wait for a usable value
     state[key] = Math.min(Number(el.max), v);
+    syncPresets();
     markStale();
     schedule(300);
   });
 }
+const presets = [...document.querySelectorAll<HTMLButtonElement>('[data-width]')];
+function syncPresets() {
+  for (const b of presets) b.setAttribute('aria-pressed', String(Number(b.dataset.width) === state.width));
+}
+for (const b of presets) {
+  b.addEventListener('click', () => {
+    state.width = Number(b.dataset.width);
+    $<HTMLInputElement>('width').value = String(state.width);
+    syncPresets();
+    regenerate(false);
+  });
+}
+syncPresets();
 $('dl-base').addEventListener('click', () => download('base'));
 $('dl-buildings').addEventListener('click', () => download('buildings'));
 $('view-perspective').addEventListener('click', () => viewer?.view('perspective'));
 $('view-top').addEventListener('click', () => viewer?.view('top'));
+$('phone-test-close').addEventListener('click', closePhoneTest);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePhoneTest();
+});
+if (viewer) {
+  viewer.onViewChange = (kind) => {
+    $('view-perspective').setAttribute('aria-pressed', String(kind === 'perspective'));
+    $('view-top').setAttribute('aria-pressed', String(kind === 'top'));
+  };
+}
 
 regenerate(true);

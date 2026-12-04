@@ -14,18 +14,22 @@ Specification: [SPEC.md](SPEC.md)
    - *Link / text*: drop, choose or paste a picture of an existing QR, or type a link.
    - *Wi-Fi*: enter network name and password. Guests scan it and join without typing.
      Uploading an existing Wi-Fi QR fills these fields for you.
-2. **Shape the city** with the sliders (each has a one-line explanation). 🎲 *Re-roll* gives
+2. **Shape the city** with the sliders (each has a one-line explanation). 🎲 *New layout* gives
    a new random city with the same QR.
 3. **Set the size.** Enter the **model width** you want in mm; the app works out the size
-   of each QR square (shown below the field). Enter your printer's **max print size**: if
+   of each QR square (shown below the field), or pick a preset. Enter your **printer bed size**: if
    the model is bigger, it is split into tiles (orange lines in the preview). Longer content
-   needs more squares, so keep links short.
-4. **Check the badge.**
-   - **Scannable ✓** (green): the model decodes from above, including for a simulated phone.
-   - **⚠** (yellow): it decodes straight from above, but a phone held close may struggle
-     because tall towers hide streets. Click **🛠 Fix it**: it tries new layouts and, if
-     needed, lower towers, and tells you what it changed.
-   - **✗** (red): do not print. Try **Fix it** or change the settings.
+   needs more squares, so keep links short: the line under the content shows the code size
+   live and suggests shortening once it gets dense.
+4. **Check the verdict card.** It gives one verdict, lists every issue (scan and print) under it
+   and offers the actions that help:
+   - **Scans ✓** (green): the model decodes from above, including for a simulated phone.
+   - **Scans only from straight above ⚠** (yellow): a phone held close may struggle because
+     tall towers hide streets. **🛠 Fix it** tries new layouts and, if needed, lower towers;
+     **Keep my towers** only tries new layouts at the current height.
+   - **Won't scan ✗** (red): do not print. Try **Fix it** or change the settings.
+   - **📱 Test with your phone** shows the city flat from straight above: scan it off the screen
+     with your real phone before printing.
 5. **Download and print.** The app tells you the exact layer for the colour change.
 
 ### Printing
@@ -38,7 +42,7 @@ Specification: [SPEC.md](SPEC.md)
 
 Tips:
 - Matte black and white PLA give the best contrast; scan in even light.
-- Keep max building height at or below 4 × the module size (the default is 8.96 mm on
+- Keep max building height at or below 4 × the QR square size (the default is 8.96 mm on
   3 mm modules). The app warns when you go over that.
 - Defaults assume 0.16 mm layers. If you print with another layer height, set it first:
   all heights snap to it.
