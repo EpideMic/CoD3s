@@ -50,6 +50,8 @@ const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-base', 'dl-buildings'];
 const FIX_SEEDS = 4;
 const FIX_STEP = 0.85;
 const FIX_MAX_TRIES = 28;
+/** "Keep my towers": layouts tried at the current max height. */
+const FIX_KEEP_TOWERS_TRIES = 12;
 /** Phone held this many footprints above the model for the perspective check. */
 const PHONE_DISTANCE = 2;
 
@@ -240,9 +242,6 @@ function regenerate(refit: boolean, okMessage = '') {
   } else {
     setScan({ kind: 'pending', html: 'Scan check unavailable (no WebGL).' });
   }
-  const warns = printWarnings(params);
-  $('warning').hidden = warns.length === 0;
-  $('warning').textContent = warns.join(' ');
 
   const layer = Math.round(params.baseThickness / params.layerHeight) + 1;
   const zTop = (params.baseThickness + params.layerHeight).toFixed(2);
@@ -287,9 +286,9 @@ function setScan({ kind, html }: ScanResult) {
 }
 
 const SCAN_ANNOUNCEMENT: Record<Exclude<ScanResult['kind'], 'pending'>, string> = {
-  ok: 'Scan check: scannable from above and by a simulated phone.',
-  warn: 'Scan check: scannable from straight above only. A phone held close may struggle. Fix it is available.',
-  fail: 'Scan check: not scannable. Do not print. Fix it is available.',
+  ok: 'Scan check: scans from above and for a phone held close.',
+  warn: 'Scan check: scans only from straight above. A phone held close may struggle. Fix it is available.',
+  fail: "Scan check: won't scan. Do not print this. Fix it is available.",
 };
 let lastAnnouncement = '';
 /** The visible card is re-rendered on every change; screen readers only hear when the verdict changes. */
@@ -311,7 +310,20 @@ function describe(text: string): string {
   return `Wi-Fi “${escapeHtml(w.ssid)}” (${w.security === 'nopass' ? 'open' : w.security}${w.hidden ? ', hidden' : ''})`;
 }
 
-/** Render the top-down and simulated-phone checks for a model (SPEC F20). */
+const FIX_NOTE =
+  '<p class="fix-note"><b>Fix it</b> tries new layouts first and lowers the towers only if that is not enough. ' +
+  '<b>Keep my towers</b> only tries new layouts at the current height.</p>';
+const FIX_BUTTONS =
+  '<button type="button" class="fix" data-fix><span aria-hidden="true">🛠</span> Fix it</button>' +
+  '<button type="button" class="secondary fix" data-fix-layouts>Keep my towers, new layouts only</button>';
+const PHONE_TEST_BUTTON =
+  '<button type="button" class="secondary fix" data-phone-test><span aria-hidden="true">📱</span> Test with your phone</button>';
+
+/**
+ * Render the top-down and simulated-phone checks for a model (SPEC F20) as one verdict card:
+ * a headline (Scans ✓ / Scans only from straight above ⚠ / Won't scan ✗), the issues behind
+ * it, including print warnings, and the actions that can help.
+ */
 function evaluate(model: Model): ScanResult {
   const { meshes, params, city, text } = model;
   try {
@@ -323,22 +335,44 @@ function evaluate(model: Model): ScanResult {
     const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
     const topOk = top?.text === text && top.upright;
     const phoneOk = phone?.text === text && phone.upright;
-    const phoneTest =
-      '<button type="button" class="secondary fix" data-phone-test><span aria-hidden="true">📱</span> Test with your phone</button>';
-    const fix = '<button type="button" class="secondary fix" data-fix><span aria-hidden="true">🛠</span> Fix it</button>';
-    const phoneLine = phoneOk
-      ? `<div class="sub" data-phone="ok">✓ Also decodes for a simulated phone ${phoneCm} cm above.</div>`
-      : `<div class="sub" data-phone="fail">⚠ A simulated phone ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
-        `Straight-down scans from farther away should still work. <b>Fix it</b> tries new layouts and, if needed, lower towers.</div>${fix}`;
+    const issues: string[] = [];
+    let kind: ScanResult['kind'];
+    let head: string;
     if (topOk) {
-      return {
-        kind: phoneOk ? 'ok' : 'warn',
-        html: `<b>Scannable ✓</b> from above: <span id="scan-text">${describe(text)}</span>${phoneLine}${phoneTest}`,
-      };
+      kind = phoneOk ? 'ok' : 'warn';
+      head = phoneOk ? 'Scans ✓' : 'Scans only from straight above ⚠';
+      if (!phoneOk) {
+        issues.push(
+          `<li data-issue="phone">A phone held about ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
+            `Scanning straight down from farther away should still work.</li>`,
+        );
+      }
+    } else {
+      kind = 'fail';
+      head = "Won't scan ✗ · don't print this";
+      issues.push(
+        top && top.text === text
+          ? '<li data-issue="top">From above the code reads mirrored or rotated.</li>'
+          : top
+            ? `<li data-issue="top">From above it decodes to “${describe(top.text)}” instead.</li>`
+            : `<li data-issue="top">From above the code can't be decoded.</li>`,
+      );
     }
-    if (top && top.text === text) return { kind: 'fail', html: `<b>Orientation ✗</b> the top view reads mirrored or rotated.${fix}` };
-    if (top) return { kind: 'fail', html: `<b>Mismatch ✗</b> top view decodes to “${describe(top.text)}”${fix}` };
-    return { kind: 'fail', html: `<b>Not scannable ✗</b> the top view could not be decoded.${fix}` };
+    for (const w of printWarnings(params)) issues.push(`<li data-issue="print">${escapeHtml(w)}</li>`);
+    const content = topOk
+      ? `<div class="sub">Reads as <span id="scan-text">${describe(text)}</span>` +
+        (phoneOk ? `, also for a phone held about ${phoneCm} cm above.` : ' from straight above.') +
+        '</div>'
+      : '';
+    const fixable = kind !== 'ok';
+    return {
+      kind,
+      html:
+        `<div class="verdict">${head}</div>${content}` +
+        (issues.length ? `<ul class="issues">${issues.join('')}</ul>` : '') +
+        (fixable ? FIX_NOTE : '') +
+        `<div class="scan-actions">${fixable ? FIX_BUTTONS : ''}${topOk ? PHONE_TEST_BUTTON : ''}</div>`,
+    };
   } catch (e) {
     console.error(e);
     return { kind: 'pending', html: 'Scan check failed to run in this browser.' };
@@ -354,18 +388,18 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 let fixing = false;
 let fixCancelled = false;
 
-async function autoFix() {
+async function autoFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   if (fixing) return;
   fixing = true;
   fixCancelled = false;
   try {
-    await searchFix();
+    await searchFix(keepTowers, clicked);
   } finally {
     fixing = false;
   }
 }
 
-async function searchFix() {
+async function searchFix(keepTowers: boolean, clicked: HTMLButtonElement) {
   const start = state.model;
   if (!start || !viewer) return;
   const startParams = state.params;
@@ -379,20 +413,19 @@ async function searchFix() {
   } catch {
     return;
   }
-  const buttons = [...$('scan').querySelectorAll<HTMLButtonElement>('[data-fix]')];
-  for (const btn of buttons) {
-    btn.disabled = true;
-    btn.insertAdjacentHTML('afterend', ' <button type="button" class="secondary fix" data-cancel>Cancel</button>');
-  }
+  for (const btn of $('scan').querySelectorAll<HTMLButtonElement>('.scan-actions button')) btn.disabled = true;
+  clicked.closest('.scan-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="secondary fix" data-cancel>Cancel</button>');
+  const maxTries = keepTowers ? FIX_KEEP_TOWERS_TRIES : FIX_MAX_TRIES;
   const progress = (n: number, height: number) => {
-    for (const btn of buttons) btn.textContent = `Trying layout ${n}/${FIX_MAX_TRIES} · towers ≤ ${+height.toFixed(2)} mm…`;
+    clicked.textContent = `Trying layout ${n}/${maxTries} · towers ≤ ${+height.toFixed(2)} mm…`;
   };
   let tries = 0;
   let found: CityParams | undefined;
   let fallback: CityParams | undefined; // a "warn" variant when starting from a failure
   let h = maxHeight;
-  while (tries < FIX_MAX_TRIES && !found) {
-    for (let k = 0; k < FIX_SEEDS && tries < FIX_MAX_TRIES && !found; k++, tries++) {
+  const perStep = keepTowers ? maxTries : FIX_SEEDS;
+  while (tries < maxTries && !found) {
+    for (let k = 0; k < perStep && tries < maxTries && !found; k++, tries++) {
       await nextFrame();
       if (state.params !== startParams || state.text !== startText || state.width !== startWidth) return;
       if (fixCancelled) {
@@ -406,13 +439,18 @@ async function searchFix() {
       if (r.kind === 'ok') found = candidate;
       else if (r.kind === 'warn') fallback ??= candidate;
     }
-    if (h <= minHeight + 1e-9) break;
+    if (keepTowers || h <= minHeight + 1e-9) break;
     h = Math.max(minHeight, h * FIX_STEP);
   }
   const pick = found ?? (startedFailing ? fallback : undefined);
   if (!pick) {
     setScan(evaluate(start));
-    setMessage(`No fully scannable variant found in ${tries} tries. Try a larger model width, fewer skyscrapers or a lower max height.`, 'error');
+    setMessage(
+      keepTowers
+        ? `No layout at this tower height scans for the simulated phone in ${tries} tries. Use Fix it to also lower the towers, or make the model wider.`
+        : `No fully scannable variant found in ${tries} tries. Try a larger model width, fewer skyscrapers or a lower max height.`,
+      'error',
+    );
     return;
   }
   state.params = { ...startParams, maxHeight: pick.maxHeight, seed: pick.seed };
@@ -629,7 +667,8 @@ $('scan').addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
   if (target.closest('[data-phone-test]')) openPhoneTest(target.closest('button')!);
   else if (target.closest('[data-cancel]')) fixCancelled = true;
-  else if (target.closest('[data-fix]')) void autoFix();
+  else if (target.closest('[data-fix-layouts]')) void autoFix(true, target.closest('button')!);
+  else if (target.closest('[data-fix]')) void autoFix(false, target.closest('button')!);
 });
 for (const [id, key] of [['width', 'width'], ['max-print', 'maxPrint']] as const) {
   const el = $<HTMLInputElement>(id);

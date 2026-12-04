@@ -125,7 +125,6 @@ button.secondary:hover { border-color: var(--accent); }
 .scan.fail { border-color: #7d2b28; background: #2a1414; }
 .scan.pending { color: var(--muted); }
 
-.warning { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; background: #2a2416; border: 1px solid #6b5520; }
 
 .stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 12px 0; font-size: 12.5px; }
 .stats dt { color: var(--muted); }
@@ -199,7 +198,16 @@ button.secondary:hover { border-color: var(--accent); }
 }
 .dl-note { margin: 0; font-size: 12.5px; color: var(--muted); }
 
-.scan .fix { margin-top: 8px; white-space: normal; text-align: left; }
+.scan .verdict { font-weight: 700; font-size: 14px; }
+.scan.ok .verdict { color: var(--ok); }
+.scan.fail .verdict { color: var(--err); }
+.scan .issues { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; overflow-wrap: normal; }
+.scan .issues li + li { margin-top: 3px; }
+.scan .fix-note { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); overflow-wrap: normal; }
+.scan .fix-note b { color: var(--text); }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.scan-actions:empty { display: none; }
+.scan .fix { white-space: normal; text-align: left; }
 
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .presets button { padding: 4px 10px; font-size: 12.5px; border-radius: 999px; }
@@ -215,7 +223,6 @@ button.secondary:hover { border-color: var(--accent); }
 .howto summary:hover, .howto[open] summary { color: var(--text); }
 .howto .hint { margin-top: 6px; }
 
-.scan .fix + .fix { margin-left: 6px; }
 .phone-test {
   position: absolute;
   inset: 0;

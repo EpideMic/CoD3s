@@ -38,7 +38,7 @@ test('default model renders and is scannable', async ({ page }) => {
 });
 
 test('screen readers hear the verdict and the selected view', async ({ page }) => {
-  await expect(page.locator('#scan-live')).toHaveText(/^Scan check: scannable/);
+  await expect(page.locator('#scan-live')).toHaveText(/^Scan check: scans from above/);
   await expect(page.locator('#scan')).not.toHaveAttribute('aria-live', /.*/);
   await expect(page.locator('#view-perspective')).toHaveAttribute('aria-pressed', 'true');
   await page.click('#view-top');
@@ -105,7 +105,8 @@ test('empty content is rejected', async ({ page }) => {
 
 test('very tall towers trigger warnings but stay scannable from above', async ({ page }) => {
   await page.locator('#p-maxHeight').fill('40');
-  await expect(page.locator('#warning')).toBeVisible();
+  // Print warnings are listed in the same verdict card, not in a separate box.
+  await expect(page.locator('#scan [data-issue="print"]')).toContainText('× the square size');
   await expect(page.locator('#scan-text')).toHaveText('https://example.com');
 });
 
@@ -209,4 +210,16 @@ test('Test with your phone shows a flat black-and-white top view', async ({ page
   expect(drawn.darkShare).toBeLessThan(0.7);
   await page.keyboard.press('Escape');
   await expect(page.locator('#phone-test')).toBeHidden();
+});
+
+test('the verdict card names the problem and Keep my towers never lowers them', async ({ page }) => {
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await expect(page.locator('#scan .verdict')).toHaveText('Scans only from straight above ⚠');
+  await expect(page.locator('#scan [data-issue="phone"]')).toBeVisible();
+  await expect(page.locator('#scan .fix-note')).toContainText('lowers the towers only if');
+  await page.click('[data-fix-layouts]');
+  await expect(page.locator('#message')).toHaveText(/Fixed ✓|No layout at this tower height/, { timeout: 60_000 });
+  await expect(page.locator('#p-maxHeight')).toHaveValue('40');
 });

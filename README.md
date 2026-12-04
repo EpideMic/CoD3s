@@ -20,12 +20,13 @@ Specification: [SPEC.md](SPEC.md)
    of each QR square (shown below the field), or pick a preset. Enter your **printer bed size**: if
    the model is bigger, it is split into tiles (orange lines in the preview). Longer content
    needs more squares, so keep links short.
-4. **Check the badge.**
-   - **Scannable ✓** (green): the model decodes from above, including for a simulated phone.
-   - **⚠** (yellow): it decodes straight from above, but a phone held close may struggle
-     because tall towers hide streets. Click **🛠 Fix it**: it tries new layouts and, if
-     needed, lower towers, and tells you what it changed.
-   - **✗** (red): do not print. Try **Fix it** or change the settings.
+4. **Check the verdict card.** It gives one verdict, lists every issue (scan and print) under it
+   and offers the actions that help:
+   - **Scans ✓** (green): the model decodes from above, including for a simulated phone.
+   - **Scans only from straight above ⚠** (yellow): a phone held close may struggle because
+     tall towers hide streets. **🛠 Fix it** tries new layouts and, if needed, lower towers;
+     **Keep my towers** only tries new layouts at the current height.
+   - **Won't scan ✗** (red): do not print. Try **Fix it** or change the settings.
    - **📱 Test with your phone** shows the city flat from straight above: scan it off the screen
      with your real phone before printing.
 5. **Download and print.** The app tells you the exact layer for the colour change.
