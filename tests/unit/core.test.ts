@@ -50,7 +50,7 @@ describe('params', () => {
     expect(p.baseThickness).toBeCloseTo(1.96, 6);
     expect(p.minHeight).toBeCloseTo(1.12, 6);
     expect(p.maxHeight).toBeCloseTo(8.96, 6);
-    expect(snapNote({ layerHeight: 0.28, baseThickness: 2, minHeight: 1, maxHeight: 9 }, p)).toMatch(/0\.28 mm layer grid/);
+    expect(snapNote({ layerHeight: 0.28, baseThickness: 2, minHeight: 1, maxHeight: 9 }, p)).toMatch(/whole 0\.28 mm layers/);
     expect(snapNote(DEFAULT_PARAMS, normalizeParams(DEFAULT_PARAMS))).toBeNull();
     const tiny = normalizeParams({ layerHeight: 0.6, minHeight: 0.2, maxHeight: 0.2 });
     expect(tiny.minHeight).toBe(0.6);

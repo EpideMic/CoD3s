@@ -61,10 +61,10 @@
             <label class="field">
               <span>Robustness <small>· higher survives scratches and dirt, but needs more, smaller squares</small></span>
               <select id="ecl">
-                <option value="L">Low · 7 %</option>
-                <option value="M">Medium · 15 %</option>
-                <option value="Q" selected>High · 25 %</option>
-                <option value="H">Maximum · 30 %</option>
+                <option value="L">Low</option>
+                <option value="M">Medium</option>
+                <option value="Q" selected>High (recommended)</option>
+                <option value="H">Maximum</option>
               </select>
             </label>
           </details>
@@ -82,13 +82,14 @@
             <p id="city-style-note" class="slider-hint" hidden></p>
           </div>
           <div id="city-controls" class="controls"></div>
-          <div class="row">
-            <label class="field grow">
+          <button id="reroll" class="secondary" type="button" title="Pick a new random layout"><span aria-hidden="true">🎲</span> New layout</button>
+          <details class="advanced">
+            <summary>Advanced: layout code</summary>
+            <label class="field">
               <span>Layout code <small>· same code + settings = same city</small></span>
               <input id="seed" type="text" spellcheck="false" />
             </label>
-            <button id="reroll" class="secondary" type="button" title="Pick a new random layout"><span aria-hidden="true">🎲</span> New layout</button>
-          </div>
+          </details>
         </details>
 
         <details class="section">

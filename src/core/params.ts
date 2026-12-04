@@ -109,5 +109,5 @@ export function printWarnings(p: CityParams): string[] {
 export function snapNote(raw: Partial<CityParams>, p: CityParams): string | null {
   const moved = (k: 'baseThickness' | 'minHeight' | 'maxHeight') => raw[k] !== undefined && Math.abs(Number(raw[k]) - p[k]) > 1e-6;
   if (!moved('baseThickness') && !moved('minHeight') && !moved('maxHeight')) return null;
-  return `Snapped to the ${p.layerHeight} mm layer grid: base ${p.baseThickness} mm, buildings ${p.minHeight}–${p.maxHeight} mm.`;
+  return `Heights rounded to whole ${p.layerHeight} mm layers: base ${p.baseThickness} mm, buildings ${p.minHeight}–${p.maxHeight} mm.`;
 }

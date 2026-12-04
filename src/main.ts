@@ -341,7 +341,7 @@ function regenerate(refit: boolean, okMessage = '') {
         `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
     );
   }
-  const sizeHint = contentSizeHint(qr.version, qr.size, params.moduleSize, model.text);
+  const sizeHint = contentSizeHint(qr.version, model.text);
   $('content-size').textContent = sizeHint.text;
   $('content-size').dataset.level = sizeHint.level;
   const tiled = tiles.perAxis > 1;
@@ -356,7 +356,6 @@ function regenerate(refit: boolean, okMessage = '') {
   $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =
-    `${params.moduleSize.toFixed(2)} mm per QR square. ` +
     (tiled
       ? `Too big for your printer: split into ${tiles.perAxis} × ${tiles.perAxis} tiles of up to ${tiles.maxEdge.toFixed(1)} mm (orange lines, tiles labelled A1, A2, …).`
       : 'Fits your printer in one piece.');
@@ -413,7 +412,7 @@ function regenerate(refit: boolean, okMessage = '') {
     ($('scan').dataset.state === 'fail' ? "<b>Not recommended: this model won't scan.</b> " : '') +
     (tiled
       ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
-      : `Start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`);
+      : 'Print in black, then swap to white at the colour change: see <i>How to print</i>.');
   syncResult();
   $('print-hint').innerHTML =
     `<b>One filament at a time (no AMS):</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
@@ -424,7 +423,7 @@ function regenerate(refit: boolean, okMessage = '') {
     `<b>Automatic colour switching (AMS / MMU):</b> ` +
     `<span data-exp-3mf${exp3mfHidden()}>open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
     `in Bambu Studio they are already on filaments 1 and 2 (load black into 1, white into 2). ` +
-    `If Bambu Studio says “load geometry data only”, click OK: that is expected for 3MFs from other apps. Alternatively, </span>` +
+    `If Bambu Studio says “load geometry data only”, click OK. Alternatively, </span>` +
     `import the <i>base</i> and <i>buildings</i> STLs together, ` +
     `answer <i>Yes</i> to “load as a single object with multiple parts”, then assign black and white.` +
     (tiled
@@ -442,9 +441,8 @@ const DENSE_VERSION = 7;
  * how to shorten it. Longer content means more, smaller squares, which scan less reliably
  * and leave less room between towers.
  */
-function contentSizeHint(version: number, size: number, moduleSize: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
-  const base = `QR version ${version} · ${size}×${size} squares, ${moduleSize.toFixed(1)} mm each at this width.`;
-  if (version <= EASY_VERSION) return { level: 'ok', text: `${base} Small and easy to scan.` };
+function contentSizeHint(version: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
+  if (version <= EASY_VERSION) return { level: 'ok', text: 'Small and easy to scan.' };
   const isUrl = /^https?:\/\//i.test(text);
   const tracking = isUrl && /[?&](utm_|fbclid|gclid)/i.test(text) ? ' Tracking parameters (utm_…) add a lot of length.' : '';
   const shorter = isUrl
@@ -453,8 +451,8 @@ function contentSizeHint(version: number, size: number, moduleSize: number, text
       ? 'A shorter network name or password makes the code smaller.'
       : 'Shorter text needs fewer, bigger squares and scans more reliably.';
   return version <= DENSE_VERSION
-    ? { level: 'info', text: `${base} Getting dense.${tracking} ${shorter}` }
-    : { level: 'warn', text: `${base} Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
+    ? { level: 'info', text: `Getting dense.${tracking} ${shorter}` }
+    : { level: 'warn', text: `Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
 }
 
 interface ScanResult {

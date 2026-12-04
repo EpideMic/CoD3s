@@ -35,7 +35,7 @@ test('default model renders and is scannable', async ({ page }) => {
   await expect(page.locator('#scan-text')).toHaveText('https://example.com');
   await expect(page.locator('#stats')).toContainText('99.0 × 99.0 mm');
   await expect(page.locator('#stats-key')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
-  await expect(page.locator('#dl-city-hint')).toContainText('layer 13');
+  await expect(page.locator('#dl-city-hint')).toContainText('How to print');
   // Only the key facts are visible up front; the rest is under "Technical details".
   await expect(page.locator('#stats-key dt')).toHaveText(['Footprint', 'Height', 'Print pieces', 'Colour change']);
   await expect(page.locator('#stats-more')).toContainText('Triangles');
@@ -94,7 +94,7 @@ test('text input and parameters regenerate the model', async ({ page }) => {
   await page.fill('#width', '150');
   await expect(page.locator('#stats')).toContainText('Footprint150.0 × 150.0 mm');
   const n = Number((await page.locator('#stats').textContent())!.match(/= (\d+) per side/)![1]);
-  await expect(page.locator('#size-hint')).toContainText(`${(150 / n).toFixed(2)} mm per QR square`);
+  await expect(page.locator('#stats-more')).toContainText(`Square size${(150 / n).toFixed(2)} mm`);
 
   const before = await page.locator('#stats').textContent();
   await page.click('#reroll');
@@ -247,7 +247,7 @@ test('the verdict card names the problem and Keep my towers never lowers them', 
 
 test('content size is shown live and long links get a shorten hint', async ({ page }) => {
   await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'ok');
-  await expect(page.locator('#content-size')).toContainText('QR version 2 · 25×25 squares');
+  await expect(page.locator('#content-size')).toHaveText('Small and easy to scan.');
   await page.fill('#text', 'https://www.example-shop.com/products/summer-collection-2026?utm_source=print&utm_campaign=skyline');
   await expect(page.locator('#content-size')).toHaveAttribute('data-level', 'warn');
   await expect(page.locator('#content-size')).toContainText('Tracking parameters');
