@@ -140,6 +140,9 @@ function syncSlider(key: NumKey, value: number) {
 /** Let the buildings rise when the next model appears (first load, new layout, new upload). */
 let animateNext = true;
 
+/** Whether the user has typed into (or uploaded) the Wi-Fi fields; until then nothing is flagged. */
+let wifiTouched = false;
+
 let timer: number | undefined;
 function schedule(delay = 120) {
   window.clearTimeout(timer);
@@ -164,16 +167,20 @@ function currentContent(): string {
  * Mark the scan result and downloads as belonging to an outdated model, and say why:
  * either a rebuild is on its way or the input has to be fixed first.
  */
-function markStale(reason: 'updating' | 'invalid' = 'updating') {
+function markStale(reason: 'updating' | 'invalid' | 'incomplete' = 'updating') {
   const el = $('scan');
   el.classList.add('stale');
   el.dataset.state = 'stale';
-  el.dataset.note = reason === 'updating' ? 'Updating preview…' : 'Waiting for valid input';
+  el.dataset.note = reason === 'updating' ? 'Updating preview…' : reason === 'invalid' ? 'Waiting for valid input' : 'Waiting for the Wi-Fi details';
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
   const note = $('dl-note');
   note.hidden = false;
   note.textContent =
-    reason === 'updating' ? 'Downloads unlock as soon as the preview is up to date.' : 'Fix the highlighted input to unlock the downloads.';
+    reason === 'updating'
+      ? 'Downloads unlock as soon as the preview is up to date.'
+      : reason === 'invalid'
+        ? 'Fix the highlighted input to unlock the downloads.'
+        : 'Downloads unlock once the Wi-Fi details are filled in.';
   $('result').dataset.reason = reason;
   syncResult();
 }
@@ -223,7 +230,7 @@ function syncResult() {
     primary.textContent = fixProgress ? `Cancel (layout ${fixProgress})` : 'Cancel';
     primary.dataset.action = 'cancel';
   } else if (scanState === 'stale') {
-    if (result.dataset.reason === 'invalid') primary.hidden = true;
+    if (result.dataset.reason !== 'updating') primary.hidden = true;
     primary.textContent = 'Updating…';
     primary.disabled = true;
   } else if (scanState === 'warn' || scanState === 'fail') {
@@ -287,6 +294,13 @@ function regenerate(refit: boolean, okMessage = '') {
     tiles = tileLayout(model.city.size, model.params.moduleSize, state.maxPrint);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    if (state.mode === 'wifi' && !wifiTouched) {
+      // A fresh, empty Wi-Fi form is not a mistake yet: ask for the details, flag nothing.
+      setMessage('Enter the network name and password to build the Wi-Fi code.');
+      setInvalid();
+      markStale('incomplete');
+      return;
+    }
     setMessage(msg, 'error');
     setInvalid(...fieldsFor(msg));
     markStale('invalid');
@@ -719,6 +733,7 @@ async function handleImage(blob: Blob) {
       $<HTMLInputElement>('wifi-pass').value = wifi.password;
       $<HTMLSelectElement>('wifi-sec').value = wifi.security;
       $<HTMLInputElement>('wifi-hidden').checked = wifi.hidden;
+      wifiTouched = true;
     }
     setMode(wifi ? 'wifi' : 'text');
     // A Wi-Fi payload goes only into the Wi-Fi fields (password masked); copying it into the
@@ -753,6 +768,7 @@ for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]'
 }
 for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
   $(id).addEventListener(id === 'wifi-ssid' || id === 'wifi-pass' ? 'input' : 'change', () => {
+    wifiTouched = true;
     markStale();
     schedule(350);
   });

@@ -249,7 +249,17 @@ test('the result is always visible on desktop: verdict and download without open
 
 test('invalid input is marked on its field and explained in the result', async ({ page }) => {
   await page.getByText('Wi-Fi', { exact: true }).click();
+  // A fresh, empty Wi-Fi form is not an error yet.
+  await expect(page.locator('#message')).toContainText('Enter the network name and password');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'info');
+  await expect(page.locator('#wifi-ssid')).not.toHaveAttribute('aria-invalid', /.*/);
+  await expect(page.locator('#result')).toHaveAttribute('data-reason', 'incomplete');
+  await expect(page.locator('#dl-note')).toHaveText('Downloads unlock once the Wi-Fi details are filled in.');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  // Once the user has typed, a missing name is flagged on its field.
+  await page.fill('#wifi-pass', 'espresso');
   await expect(page.locator('#message')).toContainText('Enter the network name');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#wifi-ssid')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#result')).toHaveAttribute('data-reason', 'invalid');
   await page.fill('#wifi-ssid', 'Cafe Luna');
