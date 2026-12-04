@@ -99,7 +99,7 @@
               <input id="width" type="number" min="10" max="3000" step="1" value="99" inputmode="decimal" />
             </label>
             <label class="field grow">
-              <span>Printer bed size (mm)</span>
+              <span>Printer bed size (mm) <small>· shorter edge</small></span>
               <input id="max-print" type="number" min="20" max="1000" step="1" value="250" inputmode="decimal" />
             </label>
           </div>
@@ -192,8 +192,8 @@
                 <p class="dl-caption">or one STL per colour:</p>
               </div>
               <div class="row">
-                <button id="dl-base" class="secondary grow" type="button" aria-describedby="dl-pair-hint"><span aria-hidden="true">⬇</span> Base (black)</button>
-                <button id="dl-buildings" class="secondary grow" type="button" aria-describedby="dl-pair-hint"><span aria-hidden="true">⬇</span> Buildings (white)</button>
+                <button id="dl-base" class="secondary grow" type="button" aria-describedby="dl-pair-hint"><span aria-hidden="true">⬇</span> STL · base (black)</button>
+                <button id="dl-buildings" class="secondary grow" type="button" aria-describedby="dl-pair-hint"><span aria-hidden="true">⬇</span> STL · buildings (white)</button>
               </div>
               <p id="dl-pair-hint" class="dl-caption">Import both at once as one object with two parts, then put black on the base and white on the buildings.</p>
             </div>

@@ -242,7 +242,7 @@ function syncResult() {
     primary.innerHTML = '<span aria-hidden="true">🛠</span> Fix it';
     primary.dataset.action = 'fix';
   } else if (scanState === 'ok' || (scanState === 'pending' && state.model)) {
-    primary.innerHTML = `<span aria-hidden="true">⬇</span> ${tiled ? 'Tiles · ZIP' : 'Download STL'}`;
+    primary.innerHTML = $(tiled ? 'dl-tiles' : 'dl-city').innerHTML;
     primary.dataset.action = tiled ? 'tiles' : 'city';
   } else {
     primary.textContent = 'Checking…';
@@ -350,9 +350,9 @@ function regenerate(refit: boolean, okMessage = '') {
   // The whole-model colour files don't fit the bed when tiled; each tile in the ZIP has its own.
   $('dl-multi').hidden = tiled;
   $('dl-single-caption').hidden = tiled;
-  $('dl-friend').textContent = tiled
+  $('dl-friend').innerHTML = tiled
     ? 'Not printing yourself? Send the tiles ZIP to whoever prints it.'
-    : 'Not printing yourself? Send the complete STL to whoever prints it.';
+    : 'Not printing yourself? Send the <i>STL · complete model</i> to whoever prints it.';
   $('dl-tiles').innerHTML = `<span aria-hidden="true">⬇</span> ${tiles.perAxis * tiles.perAxis} tiles (${tiles.perAxis} × ${tiles.perAxis}) · ZIP`;
   $('dl-city').classList.toggle('secondary', tiled);
   $('size-hint').textContent =
@@ -413,15 +413,15 @@ function regenerate(refit: boolean, okMessage = '') {
     ($('scan').dataset.state === 'fail' ? "<b>Not recommended: this model won't scan.</b> " : '') +
     (tiled
       ? 'The whole model in one file, for checking. Print the tiles from the ZIP above.'
-      : `For one-colour printers: start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`);
+      : `Start black, switch to white at <b>layer ${layer}</b> (Z = ${zTop} mm).`);
   syncResult();
   $('print-hint').innerHTML =
-    `<b>Single extruder:</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
+    `<b>One filament at a time (no AMS):</b> slice with layer height <b>${params.layerHeight} mm</b> (first layer too). ` +
     `Start in black and add a colour change at <b>layer ${layer}</b>, shown as <b>Z = ${zTop} mm</b> ` +
     `(the first layer above the ${params.baseThickness.toFixed(2)} mm base). ` +
     `Bambu Studio / OrcaSlicer: right-click the layer slider → <i>Add color change</i>. ` +
     `PrusaSlicer: click <i>+</i> on the layer slider. Load white when the printer pauses.<br>` +
-    `<b>Multi-material (AMS/MMU):</b> ` +
+    `<b>Automatic colour switching (AMS / MMU):</b> ` +
     `<span data-exp-3mf${exp3mfHidden()}>open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
     `in Bambu Studio they are already on filaments 1 and 2 (load black into 1, white into 2). ` +
     `If Bambu Studio says “load geometry data only”, click OK: that is expected for 3MFs from other apps. Alternatively, </span>` +

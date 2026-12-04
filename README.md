@@ -39,9 +39,9 @@ Specification: [SPEC.md](SPEC.md)
 
 | Printer | Files | What to do |
 |---------|-------|------------|
-| Single extruder | `…-city.stl` | Slice with the layer height you set in the app (first layer too). Add a colour change at the layer the app names (Bambu Studio / OrcaSlicer: right-click the layer slider → *Add color change*; PrusaSlicer: click *+* on the layer slider). Start black, load white when it pauses. |
-| AMS / MMU / multi-tool (*experimental*: turn on *3MF export* under **Experimental**) | `…-multi.3mf` | Open it: base and buildings load as one object with two parts. In Bambu Studio (the only slicer it is tested in) they are already on filaments 1 and 2: load black into 1, white into 2. If Bambu Studio says *“invalid config, load geometry data only”*, click OK: it does that for 3MFs from other apps. |
-| AMS / MMU, alternative | `…-base.stl` + `…-buildings.stl` | Import both together and answer *Yes* to “load as a single object with multiple parts”. Assign black to the base and white to the buildings. |
+| One filament at a time (no AMS) | `…-city.stl` | Slice with the layer height you set in the app (first layer too). Add a colour change at the layer the app names (Bambu Studio / OrcaSlicer: right-click the layer slider → *Add color change*; PrusaSlicer: click *+* on the layer slider). Start black, load white when it pauses. |
+| Automatic colour switching (AMS / MMU), *experimental*: turn on *3MF export* under **Experimental** | `…-multi.3mf` | Open it: base and buildings load as one object with two parts. In Bambu Studio (the only slicer it is tested in) they are already on filaments 1 and 2: load black into 1, white into 2. If Bambu Studio says *“invalid config, load geometry data only”*, click OK: it does that for 3MFs from other apps. |
+| Automatic colour switching (AMS / MMU) | `…-base.stl` + `…-buildings.stl` | Import both together and answer *Yes* to “load as a single object with multiple parts”. Assign black to the base and white to the buildings. |
 | Model bigger than the bed | `…-tiles.zip` | Holds the same four files per tile (`A1`, `A2`, …) and `layout.txt`. Row A is the top edge as the code is read, column 1 the left edge. Print each tile the same way, then glue them edge to edge on a flat board. |
 
 Tips:
