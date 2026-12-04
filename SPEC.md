@@ -69,18 +69,20 @@ from directly above it is a scannable QR code.
   when clamped). The image top maps to +Y, so the code reads
   correctly from above (+Z looking down) without mirroring.
 - **F16** Meshes are closed, consistently oriented (outward normals), have no T-junctions
-  and contain only quads split into triangles. Known exception: where buildings touch only at
-  a corner, four faces share one vertical edge (closed but not 2-manifold). See README.
-- **F17** Three binary STL downloads:
+  and contain only quads split into triangles. They are 2-manifold: where two cells touch only
+  at a corner, a 0.02 mm weld post in the lower neighbour's corner joins them, so no edge is
+  shared by four faces. The extra grid lines this needs raise the triangle count (≈5×).
+- **F17** Downloads (three binary STLs and one 3MF):
   - `*-city.stl` — the complete model (single body).
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.
   - `*-buildings.stl` — white part: everything above `baseThickness`.
+  - `*-multi.3mf` — base and buildings as one object with black/white colours set (see D2).
   Base and buildings share the same coordinate system, so they import aligned as a
   multi-part object.
 - **F17a** *v1.2* **Tiling:** if the width exceeds the **max print size**, the model is split
   along module boundaries into the fewest `k × k` tiles whose edges all fit
   (`k = ⌈n / ⌊maxPrint / moduleSize⌋⌉`, cuts at `round(i·n/k)`). Cut faces are closed. The
-  preview draws the cuts; a ZIP download holds city/base/buildings STLs per tile (named A1…,
+  preview draws the cuts; a ZIP download holds city/base/buildings STLs and the multi-colour 3MF per tile (named A1…,
   row A = top edge, column 1 = left edge) and `layout.txt`.
 - **F18** The UI states the colour-change layer number and its Z (= `baseThickness` +
   `layerHeight`, the first layer above the base) for single-extruder printing, with
@@ -146,6 +148,7 @@ src/
     city.ts        matrix + params → height grid (blocks, downtown, setbacks)
     mesh.ts        height grid → watertight triangle mesh (heightfield solid)
     stl.ts         triangle mesh → binary STL
+    threemf.ts     base + buildings → coloured 3MF package
     params.ts      defaults, ranges, clamping, layer snapping, warnings
     wifi.ts        Wi-Fi payload build/parse (escaping)
     tiles.ts       tile layout + per-tile meshes (v1.2)
@@ -182,5 +185,10 @@ can colour per triangle exactly.
   This yields a perfectly clean matrix regardless of photo quality, lets the user choose the
   error-correction level, and is far more robust. Consequence: the module pattern may differ
   from the uploaded image (same content, possibly different version/mask).
-- **D2** Single-body STL + split STLs instead of 3MF, keeping the output universally
-  importable.
+- **D2** STL stays the main format (single-body + split STLs), keeping the output universally
+  importable. A core-spec 3MF is added for multi-material printers only: one object with a
+  black base and white buildings part (`basematerials` colours), plus
+  `Metadata/model_settings.config` so Bambu Studio / OrcaSlicer put the parts on filaments 1
+  and 2 (no printer or project settings are included). It deliberately carries no
+  slicer-specific colour-change data: that would only work in some slicers and could fail
+  silently (an all-black print), so single-extruder users keep the STL and the named layer.

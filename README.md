@@ -37,8 +37,9 @@ Specification: [SPEC.md](SPEC.md)
 | Printer | Files | What to do |
 |---------|-------|------------|
 | Single extruder | `…-city.stl` | Slice with the layer height you set in the app (first layer too). Add a colour change at the layer the app names (Bambu Studio / OrcaSlicer: right-click the layer slider → *Add color change*; PrusaSlicer: click *+* on the layer slider). Start black, load white when it pauses. |
-| AMS / MMU / multi-tool | `…-base.stl` + `…-buildings.stl` | Import both together and answer *Yes* to “load as a single object with multiple parts”. Assign black to the base and white to the buildings. |
-| Model bigger than the bed | `…-tiles.zip` | Holds the same three files per tile (`A1`, `A2`, …) and `layout.txt`. Row A is the top edge as the code is read, column 1 the left edge. Print each tile the same way, then glue them edge to edge on a flat board. |
+| AMS / MMU / multi-tool | `…-multi.3mf` | Open it: base and buildings load as one object with two parts. Bambu Studio / OrcaSlicer put them on filaments 1 and 2 (load black into 1, white into 2); other slicers: assign the colours yourself. If Bambu Studio says *“invalid config, load geometry data only”*, click OK: it does that for 3MFs from other apps. |
+| AMS / MMU, alternative | `…-base.stl` + `…-buildings.stl` | Import both together and answer *Yes* to “load as a single object with multiple parts”. Assign black to the base and white to the buildings. |
+| Model bigger than the bed | `…-tiles.zip` | Holds the same four files per tile (`A1`, `A2`, …) and `layout.txt`. Row A is the top edge as the code is read, column 1 the left edge. Print each tile the same way, then glue them edge to edge on a flat board. |
 
 Tips:
 - Matte black and white PLA give the best contrast; scan in even light.
@@ -145,23 +146,19 @@ v1.0:
 
 ## Open issues
 
-1. **Corner-touching buildings are not 2-manifold.** Where two buildings meet only at a
-   corner (common in QR codes), four faces share one edge. The mesh is closed and oriented,
-   and common slicers print it fine, but strict checkers (3D Builder, Netfabb) may report
-   non-manifold edges. A fix would insert a tiny connecting column at such corners.
-2. **Not verified here:** the Docker image (no Docker daemon running on the build machine)
+1. **Not verified here:** the Docker image (no Docker daemon running on the build machine)
    and the GitHub workflow (no remote yet). The production headers were verified by serving
    `dist/` with the same CSP and running the e2e suite.
-3. **Browser coverage:** tested in Chrome only. Firefox and Safari are untested.
-4. **No physical print or real-phone scan yet.** Scannability is verified in simulation
+2. **Browser coverage:** tested in Chrome only. Firefox and Safari are untested.
+3. **No physical print or real-phone scan yet.** Scannability is verified in simulation
    only.
-5. **Not done from the user review:** a "target width (mm)" input (size is currently set
+4. **Not done from the user review:** a "target width (mm)" input (size is currently set
    via module size), a sticky 3D preview on phones, and keyboard control of the 3D view.
-6. **Rebuild cost:** each rebuild runs on the main thread, including two scan renders.
+5. **Rebuild cost:** each rebuild runs on the main thread, including two scan renders.
    Dragging sliders on very large codes (v30+) can feel sluggish on slow devices. *Fix it*
    runs up to 28 such checks, so on large codes it can take several seconds.
-7. **Tiles have no alignment features.** Tiles are cut straight between modules and must be
+6. **Tiles have no alignment features.** Tiles are cut straight between modules and must be
    glued edge to edge; there are no pins or dovetails, and gaps at the seams can make
    scanning harder. Tiles are always `k × k` (square printers assumed).
-8. **Fix it is a bounded random search.** It can report that nothing was found (e.g. very
+7. **Fix it is a bounded random search.** It can report that nothing was found (e.g. very
    small modules with tall towers); then increase the width or lower the height yourself.

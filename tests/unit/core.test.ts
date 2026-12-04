@@ -9,7 +9,8 @@ import { buildWifi, parseWifi } from '../../src/core/wifi';
 import { buildModel, fileStem } from '../../src/core/pipeline';
 import { buildTiles, tileLayout, tileName } from '../../src/core/tiles';
 import { createZip, crc32 } from '../../src/core/zip';
-import { bounds, degenerateTriangles, signedVolume, topZAt, unmatchedEdges } from './helpers';
+import { cityTo3mf } from '../../src/core/threemf';
+import { bounds, degenerateTriangles, nonManifoldEdges, readStoredZip, signedVolume, topZAt, unmatchedEdges } from './helpers';
 
 const URL = 'https://example.com/hello-skyline';
 
@@ -215,10 +216,15 @@ describe('mesh', () => {
         z[i] = k < 0.25 ? NaN : k < 0.4 ? 1 : 1 + Math.floor(rng() * 5) * 0.5;
         if (!Number.isNaN(z[i])) expected += z[i] - 0 ;
       }
+      const exact = buildHeightfieldMesh({ cols, rows, cell: 2, z }, 0, [1], 0);
+      expect(unmatchedEdges(exact)).toBe(0);
+      expect(signedVolume(exact)).toBeCloseTo(expected * 4, 3);
+      // With weld posts, cells touching only at a corner become one solid: no edge has 4 faces.
       const m = buildHeightfieldMesh({ cols, rows, cell: 2, z }, 0, [1]);
       expect(unmatchedEdges(m)).toBe(0);
+      expect(nonManifoldEdges(m)).toBe(0);
       expect(degenerateTriangles(m)).toBe(0);
-      expect(signedVolume(m)).toBeCloseTo(expected * 4, 3);
+      expect(signedVolume(m)).toBeCloseTo(expected * 4, 0);
     }
   });
 
@@ -235,6 +241,7 @@ describe('mesh', () => {
 
     for (const mesh of [m.combined, m.base, m.buildings]) {
       expect(unmatchedEdges(mesh)).toBe(0);
+      expect(nonManifoldEdges(mesh)).toBe(0);
       expect(degenerateTriangles(mesh)).toBe(0);
     }
     expect(signedVolume(m.base)).toBeCloseTo(baseVol, 0);
@@ -298,6 +305,8 @@ describe('property: random content and extreme parameters', () => {
       const p = model.params;
       expect(unmatchedEdges(meshes.combined)).toBe(0);
       expect(unmatchedEdges(meshes.buildings)).toBe(0);
+      expect(nonManifoldEdges(meshes.combined)).toBe(0);
+      expect(nonManifoldEdges(meshes.buildings)).toBe(0);
       for (let i = 0; i < city.heights.length; i++) expect(city.heights[i]).toBeLessThanOrEqual(p.maxHeight + 1e-9);
       const n = city.size;
       const dark = new Uint8Array(n * n);
@@ -324,6 +333,40 @@ describe('stl', () => {
     const view = new DataView(buf);
     // Normal of first triangle (a top face) points up.
     expect(view.getFloat32(84 + 8, true)).toBeCloseTo(1, 5);
+  });
+});
+
+describe('3mf', () => {
+  it('holds base and buildings as one coloured, watertight object', () => {
+    const model = buildModel(URL, 'M', {});
+    const files = readStoredZip(cityTo3mf(model.meshes));
+    expect([...files.keys()].sort()).toEqual(['3D/3dmodel.model', 'Metadata/model_settings.config', '[Content_Types].xml', '_rels/.rels']);
+    const settings = new TextDecoder().decode(files.get('Metadata/model_settings.config'));
+    expect(settings).toMatch(/<object id="4">/);
+    expect(settings).toMatch(/<part id="2" subtype="normal_part">\s*<metadata key="name" value="Base \(black\)"\/>\s*<metadata key="extruder" value="1"\/>/);
+    expect(settings).toMatch(/<part id="3" subtype="normal_part">\s*<metadata key="name" value="Buildings \(white\)"\/>\s*<metadata key="extruder" value="2"\/>/);
+    expect(new TextDecoder().decode(files.get('_rels/.rels'))).toContain('Target="/3D/3dmodel.model"');
+    const xml = new TextDecoder().decode(files.get('3D/3dmodel.model'));
+    expect(xml).toContain('unit="millimeter"');
+    expect(xml).toContain('displaycolor="#000000FF"');
+    expect(xml).toContain('displaycolor="#FFFFFFFF"');
+    expect(xml).toMatch(/<build><item objectid="4"\/><\/build>/);
+    expect(xml).toContain('<components><component objectid="2"/><component objectid="3"/></components>');
+
+    const objects = [...xml.matchAll(/<object id="(\d+)"[^>]*pindex="(\d)">([\s\S]*?)<\/object>/g)];
+    const expected = [model.meshes.base, model.meshes.buildings];
+    expect(objects.map((o) => o[2])).toEqual(['0', '1']);
+    objects.forEach((o, i) => {
+      const verts = [...o[3].matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)].map((v) => [+v[1], +v[2], +v[3]]);
+      const tris = [...o[3].matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)].map((t) => [+t[1], +t[2], +t[3]]);
+      expect(tris.length).toBe(expected[i].triangleCount);
+      // Rebuild a triangle soup from the indexed mesh: it must still be closed and keep its volume.
+      const positions = new Float32Array(tris.flatMap((t) => t.flatMap((v) => verts[v])));
+      const mesh = { positions, triangleCount: tris.length };
+      expect(unmatchedEdges(mesh)).toBe(0);
+      expect(degenerateTriangles(mesh)).toBe(0);
+      expect(signedVolume(mesh) / signedVolume(expected[i])).toBeCloseTo(1, 4);
+    });
   });
 });
 
@@ -391,7 +434,10 @@ describe('sizing and tiles', () => {
     expect(tiles.map((t) => t.name)).toEqual(['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3']);
     let vol = 0;
     for (const t of tiles) {
-      for (const mesh of [t.meshes.combined, t.meshes.base, t.meshes.buildings]) expect(unmatchedEdges(mesh)).toBe(0);
+      for (const mesh of [t.meshes.combined, t.meshes.base, t.meshes.buildings]) {
+        expect(unmatchedEdges(mesh)).toBe(0);
+        expect(nonManifoldEdges(mesh)).toBe(0);
+      }
       expect(t.meshes.footprint).toBeLessThanOrEqual(150);
       expect(t.meshes.depth).toBeLessThanOrEqual(150);
       expect(signedVolume(t.meshes.base) + signedVolume(t.meshes.buildings)).toBeCloseTo(signedVolume(t.meshes.combined), 0);

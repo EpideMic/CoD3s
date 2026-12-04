@@ -53,12 +53,73 @@ class TriBuffer {
   }
 }
 
-export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels: number[] = []): Mesh {
+/** Width (mm) of the weld post added where two cells touch only along a vertical edge. */
+export const WELD = 0.02;
+
+/**
+ * Where two diagonally opposite cells rise above the other two at a grid corner, the solids
+ * touch only along one vertical edge (four faces on one edge: non-manifold). Fix it by
+ * inserting a WELD × WELD post in the corner of the lower neighbour, up to the lower of the
+ * two touching cells, which joins them into one solid. The grid becomes rectilinear: extra
+ * grid lines at WELD from the corner; every new cell copies its original cell's height.
+ */
+function weldDiagonals(hf: HeightField, floor: number, weld: number): { xs: number[]; ys: number[]; cols: number; rows: number; z: Float64Array } {
   const { cols, rows, cell, z } = hf;
   const cellY = hf.cellY ?? cell;
+  const xs0 = Array.from({ length: cols + 1 }, (_, i) => i * cell);
+  const ys0 = Array.from({ length: rows + 1 }, (_, j) => (rows - j) * cellY);
+  const eff = (r: number, c: number) => {
+    const v = r < 0 || c < 0 || r >= rows || c >= cols ? NaN : z[r * cols + c];
+    return !Number.isNaN(v) && v > floor ? v : -Infinity;
+  };
+  const posts: { x: number; y: number; h: number }[] = [];
+  const xSet = new Set(xs0);
+  const ySet = new Set(ys0);
+  if (weld > 0) {
+    for (let j = 1; j < rows; j++) {
+      for (let i = 1; i < cols; i++) {
+        const nw = eff(j - 1, i - 1), ne = eff(j - 1, i), sw = eff(j, i - 1), se = eff(j, i);
+        let dx: number, dy: number, h: number;
+        if (Math.min(nw, se) > Math.max(ne, sw)) {
+          h = Math.min(nw, se);
+          // Post in the lower of NE / SW.
+          [dx, dy] = ne <= sw ? [1, 1] : [-1, -1];
+        } else if (Math.min(ne, sw) > Math.max(nw, se)) {
+          h = Math.min(ne, sw);
+          [dx, dy] = nw <= se ? [-1, 1] : [1, -1];
+        } else continue;
+        const x = xs0[i] + dx * weld, y = ys0[j] + dy * weld;
+        xSet.add(x);
+        ySet.add(y);
+        posts.push({ x: xs0[i] + (dx * weld) / 2, y: ys0[j] + (dy * weld) / 2, h });
+      }
+    }
+  }
+  if (posts.length === 0) return { xs: xs0, ys: ys0, cols, rows, z };
+  const xs = [...xSet].sort((a, b) => a - b);
+  const ys = [...ySet].sort((a, b) => b - a);
+  const nc = xs.length - 1, nr = ys.length - 1;
+  const out = new Float64Array(nc * nr);
+  for (let r = 0; r < nr; r++) {
+    const or = Math.min(rows - 1, Math.floor((rows * cellY - (ys[r] + ys[r + 1]) / 2) / cellY));
+    for (let c = 0; c < nc; c++) {
+      const oc = Math.min(cols - 1, Math.floor((xs[c] + xs[c + 1]) / 2 / cell));
+      out[r * nc + c] = z[or * cols + oc];
+    }
+  }
+  const find = (arr: number[], v: number, desc: boolean) => {
+    for (let k = 0; k < arr.length - 1; k++) if (desc ? arr[k] > v && v > arr[k + 1] : arr[k] < v && v < arr[k + 1]) return k;
+    throw new Error('weld post outside grid');
+  };
+  for (const p of posts) out[find(ys, p.y, true) * nc + find(xs, p.x, false)] = p.h;
+  return { xs, ys, cols: nc, rows: nr, z: out };
+}
+
+export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels: number[] = [], weld = WELD): Mesh {
+  const { xs, ys, cols, rows, z } = weldDiagonals(hf, floor, weld);
   const out = new TriBuffer();
-  const X = (i: number) => i * cell;
-  const Y = (j: number) => (rows - j) * cellY;
+  const X = (i: number) => xs[i];
+  const Y = (j: number) => ys[j];
   const cellZ = (r: number, c: number) =>
     r < 0 || c < 0 || r >= rows || c >= cols ? NaN : z[r * cols + c];
   const filled = (v: number) => !Number.isNaN(v) && v > floor;

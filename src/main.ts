@@ -13,6 +13,7 @@ import {
 import { meshToStl, stlByteLength } from './core/stl';
 import { buildTiles, tileLayout, type TileLayout } from './core/tiles';
 import { createZip } from './core/zip';
+import { cityTo3mf } from './core/threemf';
 import { randomSeed } from './core/rng';
 import { buildWifi, parseWifi, type WifiSecurity } from './core/wifi';
 import { Viewer } from './ui/viewer';
@@ -45,7 +46,7 @@ const PRINT_SLIDERS: SliderDef[] = [
 ];
 const ECL_ORDER: ErrorCorrection[] = ['L', 'M', 'Q', 'H'];
 const ECL_NAME: Record<ErrorCorrection, string> = { L: 'Low', M: 'Medium', Q: 'High', H: 'Maximum' };
-const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-base', 'dl-buildings'];
+const DOWNLOAD_IDS = ['dl-tiles', 'dl-city', 'dl-3mf', 'dl-base', 'dl-buildings'];
 /** Fix search: seeds tried per height step, height factor per step, max attempts. */
 const FIX_SEEDS = 4;
 const FIX_STEP = 0.85;
@@ -275,10 +276,12 @@ function regenerate(refit: boolean, okMessage = '') {
     `(the first layer above the ${params.baseThickness.toFixed(2)} mm base). ` +
     `Bambu Studio / OrcaSlicer: right-click the layer slider → <i>Add color change</i>. ` +
     `PrusaSlicer: click <i>+</i> on the layer slider. Load white when the printer pauses.<br>` +
-    `<b>Multi-material (AMS/MMU):</b> import the <i>base</i> and <i>buildings</i> files together, answer <i>Yes</i> to ` +
-    `“load as a single object with multiple parts”, then assign black and white.` +
+    `<b>Multi-material (AMS/MMU):</b> open the <i>3MF</i>: base and buildings load as one object with two parts; ` +
+    `in Bambu Studio and OrcaSlicer they are already on filaments 1 and 2 (load black into 1, white into 2). ` +
+    `If Bambu Studio says “load geometry data only”, click OK: that is expected for 3MFs from other apps. Or import the <i>base</i> and <i>buildings</i> STLs together, ` +
+    `answer <i>Yes</i> to “load as a single object with multiple parts”, then assign black and white.` +
     (tiled
-      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings files per tile plus <i>layout.txt</i>. Row A is the top edge ` +
+      ? `<br><b>Tiles:</b> the ZIP holds city/base/buildings STLs and a multi-colour 3MF per tile plus <i>layout.txt</i>. Row A is the top edge ` +
         `(as the code is read), column 1 the left edge. Print each tile, then glue them edge to edge on a flat surface.`
       : '');
 }
@@ -544,6 +547,12 @@ function download(kind: 'city' | 'base' | 'buildings') {
   save(meshToStl(mesh, `CoD3s QR skyline ${kind}`), 'model/stl', `${fileStem(m.text)}-${kind}.stl`);
 }
 
+function download3mf() {
+  const m = state.model;
+  if (!m) return;
+  save(cityTo3mf(m.meshes), 'model/3mf', `${fileStem(m.text)}-multi.3mf`);
+}
+
 function downloadTiles() {
   const m = state.model;
   const layout = state.tiles;
@@ -567,6 +576,7 @@ function downloadTiles() {
       const mesh = kind === 'city' ? t.meshes.combined : kind === 'base' ? t.meshes.base : t.meshes.buildings;
       entries.push({ name: `${stem}-${t.name}-${kind}.stl`, data: new Uint8Array(meshToStl(mesh, `CoD3s QR skyline tile ${t.name} ${kind}`)) });
     }
+    entries.push({ name: `${stem}-${t.name}-multi.3mf`, data: cityTo3mf(t.meshes, `CoD3s QR skyline tile ${t.name}`) });
   }
   entries.unshift({ name: 'layout.txt', data: new TextEncoder().encode(lines.join('\r\n') + '\r\n') });
   save(createZip(entries), 'application/zip', `${stem}-tiles.zip`);
@@ -730,6 +740,7 @@ for (const b of presets) {
   });
 }
 syncPresets();
+$('dl-3mf').addEventListener('click', download3mf);
 $('dl-base').addEventListener('click', () => download('base'));
 $('dl-buildings').addEventListener('click', () => download('buildings'));
 $('view-perspective').addEventListener('click', () => viewer?.view('perspective'));

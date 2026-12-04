@@ -66,6 +66,12 @@ test('upload PNG → decode → scannable → download all STLs', async ({ page 
   const buildings = await downloadStl(page, 'dl-buildings');
   expect(buildings.mesh.triangleCount).toBeGreaterThan(1000);
 
+  const [dl3mf] = await Promise.all([page.waitForEvent('download'), page.click('#dl-3mf')]);
+  expect(dl3mf.suggestedFilename()).toBe('claude-ai-skyline-test-multi.3mf');
+  const pkg = await readFile((await dl3mf.path())!);
+  expect(pkg.readUInt32LE(0)).toBe(0x04034b50); // a ZIP package
+  expect(pkg.toString('latin1')).toContain('3D/3dmodel.model');
+
   const tris = (await page.locator('#stats').textContent())!.match(/Triangles([\d,]+)/)![1].replace(/,/g, '');
   expect(Number(tris)).toBe(city.mesh.triangleCount);
 });
@@ -161,15 +167,16 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
   const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   const eocd = zip.length - 22;
   expect(dv.getUint32(eocd, true)).toBe(0x06054b50);
-  expect(dv.getUint16(eocd + 10, true)).toBe(1 + 4 * 3); // layout.txt + 4 tiles × (city, base, buildings)
+  expect(dv.getUint16(eocd + 10, true)).toBe(1 + 4 * 4); // layout.txt + 4 tiles × (city, base, buildings STL + 3MF)
   const names: string[] = [];
-  for (let p = dv.getUint32(eocd + 16, true), i = 0; i < 13; i++) {
+  for (let p = dv.getUint32(eocd + 16, true), i = 0; i < 17; i++) {
     const len = dv.getUint16(p + 28, true);
     names.push(zip.subarray(p + 46, p + 46 + len).toString('utf8'));
     p += 46 + len;
   }
   expect(names).toContain('layout.txt');
   expect(names).toContain('example-com-B2-buildings.stl');
+  expect(names).toContain('example-com-A1-multi.3mf');
 });
 
 test('Fix it resolves a phone-scan warning', async ({ page }) => {
