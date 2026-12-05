@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('default model renders and is scannable', async ({ page }) => {
-  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+  await expect(page.locator('#scan-text')).toHaveText('https://epidemic.github.io/CoD3s/');
   await expect(page.locator('#stats')).toContainText('99.0 × 99.0 mm');
   await expect(page.locator('#stats-key')).toContainText('layer 13 (Z = 2.08 mm)'); // 0.16 mm layers, 1.92 mm base
   await expect(page.locator('#dl-city-hint')).toContainText('How to print');
@@ -80,7 +80,7 @@ test('non-QR image shows an error and keeps the model', async ({ page }) => {
   await page.setInputFiles('#file', fixture('not-a-qr.svg'));
   await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
   await expect(page.locator('#message')).toContainText('No QR code found');
-  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+  await expect(page.locator('#scan-text')).toHaveText('https://epidemic.github.io/CoD3s/');
 });
 
 test('text input and parameters regenerate the model', async ({ page }) => {
@@ -112,7 +112,7 @@ test('very tall towers trigger warnings but stay scannable from above', async ({
   await page.locator('#p-maxHeight').fill('40');
   // Print warnings are listed in the same verdict card, not in a separate box.
   await expect(page.locator('#scan [data-issue="print"]')).toContainText('× the square size');
-  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+  await expect(page.locator('#scan-text')).toHaveText('https://epidemic.github.io/CoD3s/');
 });
 
 test('Wi-Fi mode builds an escaped payload and keeps the password out of the file name', async ({ page }) => {
@@ -152,6 +152,7 @@ test('invalid content marks the result stale and disables downloads', async ({ p
 });
 
 test('a model larger than the printer is split into tiles and downloaded as a ZIP', async ({ page }) => {
+  await page.uncheck('#exp-3mf');
   await page.fill('#width', '400');
   await page.fill('#max-print', '250');
   await expect(page.locator('#size-hint')).toContainText('split into 2 × 2 tiles');
@@ -160,7 +161,7 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
   await expect(page.locator('#dl-multi')).toBeHidden();
   await expect(page.locator('#dl-tiles-hint')).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
-  expect(dl.suggestedFilename()).toBe('example-com-tiles.zip');
+  expect(dl.suggestedFilename()).toBe('epidemic-github-io-cod3s-tiles.zip');
   const zip = await readFile((await dl.path())!);
   const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   const eocd = zip.length - 22;
@@ -173,11 +174,12 @@ test('a model larger than the printer is split into tiles and downloaded as a ZI
     p += 46 + len;
   }
   expect(names).toContain('layout.txt');
-  expect(names).toContain('example-com-B2-buildings.stl');
-  expect(names.some((n) => n.endsWith('.3mf'))).toBe(false); // 3MF is experimental, off by default
+  expect(names).toContain('epidemic-github-io-cod3s-B2-buildings.stl');
+  expect(names.some((n) => n.endsWith('.3mf'))).toBe(false); // 3MF toggle turned off for this test
 });
 
 test('Fix it resolves a phone-scan warning', async ({ page }) => {
+  await page.fill('#text', 'https://example.com'); // seed and positions below are tuned to this code
   await page.fill('#seed', 'w9ajsn');
   await page.locator('#p-maxHeight').fill('40');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
@@ -188,6 +190,7 @@ test('Fix it resolves a phone-scan warning', async ({ page }) => {
 });
 
 test('Fix it shows progress and can be cancelled without changing anything', async ({ page }) => {
+  await page.fill('#text', 'https://example.com'); // seed and positions below are tuned to this code
   await page.fill('#seed', 'w9ajsn');
   await page.locator('#p-maxHeight').fill('40');
   await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
@@ -203,6 +206,8 @@ test('Fix it shows progress and can be cancelled without changing anything', asy
 });
 
 test('Test with your phone shows the lit 3D model from straight above, upright and fixed', async ({ page }) => {
+  await page.fill('#text', 'https://example.com'); // positions below are tuned to this code
+  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
   await page.click('[data-phone-test]');
   await expect(page.locator('#phone-test')).toBeVisible();
   await expect(page.locator('#phone-test-close')).toBeFocused();
@@ -413,13 +418,8 @@ test('real-world city styles are experimental: off by default, with a disclaimer
   await expect(page.locator('#city-style-note')).toBeHidden();
 });
 
-test('3MF export is experimental: off by default, with a disclaimer when turned on', async ({ page }) => {
-  await expect(page.locator('#exp-3mf')).not.toBeChecked();
-  await expect(page.locator('#dl-3mf')).toBeHidden();
-  await expect(page.locator('#exp-3mf-disclaimer')).toBeHidden();
-  await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeHidden();
-
-  await page.check('#exp-3mf');
+test('3MF export is experimental: on by default, with a disclaimer', async ({ page }) => {
+  await expect(page.locator('#exp-3mf')).toBeChecked();
   await expect(page.locator('#exp-3mf-disclaimer')).toBeVisible();
   await expect(page.locator('#exp-3mf-disclaimer')).toHaveText(/Experimental/);
   await expect(page.locator('#dl-3mf')).toBeVisible();
@@ -427,7 +427,7 @@ test('3MF export is experimental: off by default, with a disclaimer when turned 
   await expect(page.locator('#print-hint [data-exp-3mf]').first()).toContainText('open the 3MF');
 
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-3mf')]);
-  expect(dl.suggestedFilename()).toBe('example-com-multi.3mf');
+  expect(dl.suggestedFilename()).toBe('epidemic-github-io-cod3s-multi.3mf');
   const pkg = await readFile((await dl.path())!);
   expect(pkg.readUInt32LE(0)).toBe(0x04034b50); // a ZIP package
   expect(pkg.toString('latin1')).toContain('3D/3dmodel.model');
@@ -441,7 +441,7 @@ test('3MF export is experimental: off by default, with a disclaimer when turned 
   await expect(page.locator('#print-hint [data-exp-3mf]').last()).toContainText('a multi-colour 3MF');
   const [tiles] = await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
   const zip = await readFile((await tiles.path())!);
-  expect(zip.toString('latin1')).toContain('example-com-A1-multi.3mf');
+  expect(zip.toString('latin1')).toContain('epidemic-github-io-cod3s-A1-multi.3mf');
 
   await page.uncheck('#exp-3mf');
   await expect(page.locator('#dl-3mf')).toBeHidden();

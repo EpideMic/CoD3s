@@ -77,7 +77,7 @@ from directly above it is a scannable QR code.
   - `*-city.stl` — the complete model (single body).
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.
   - `*-buildings.stl` — white part: everything above `baseThickness`.
-  - `*-multi.3mf` — *experimental, off by default* (Experimental section checkbox, shown with a
+  - `*-multi.3mf` — *experimental, on by default* (Experimental section checkbox, shown with a
     disclaimer): base and buildings as one object, already on filaments 1 and 2 (see D2).
   Base and buildings share the same coordinate system, so they import aligned as a
   multi-part object.

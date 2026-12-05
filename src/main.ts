@@ -64,7 +64,7 @@ const exp3mfHidden = () => (exp3mfOn() ? '' : ' hidden');
 
 const state = {
   mode: 'text' as Mode,
-  text: 'https://example.com',
+  text: 'https://epidemic.github.io/CoD3s/',
   ecl: DEFAULT_ERROR_CORRECTION as ErrorCorrection,
   params: { ...DEFAULT_PARAMS, seed: randomSeed() } as CityParams,
   /** Target model width (mm); the module size is derived from it. */
@@ -874,14 +874,14 @@ expCityEl.checked = false;
 applyExperimentalCities();
 expCityEl.addEventListener('change', applyExperimentalCities);
 
-// Experimental: the multi-colour 3MF download is off by default and comes with a disclaimer.
+// Experimental: the multi-colour 3MF download is on by default and comes with a disclaimer.
 function applyExperimental3mf() {
   const on = exp3mfOn();
   $('dl-3mf-field').hidden = !on;
   $('exp-3mf-disclaimer').hidden = !on;
   for (const el of document.querySelectorAll<HTMLElement>('[data-exp-3mf]')) el.hidden = !on;
 }
-$<HTMLInputElement>('exp-3mf').checked = false;
+$<HTMLInputElement>('exp-3mf').checked = true;
 applyExperimental3mf();
 $('exp-3mf').addEventListener('change', applyExperimental3mf);
 
