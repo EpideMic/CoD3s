@@ -448,3 +448,21 @@ test('3MF export is experimental: off by default, with a disclaimer when turned 
   await expect(page.locator('#exp-3mf-disclaimer')).toBeHidden();
   await expect(page.locator('#print-hint [data-exp-3mf]').first()).toBeHidden();
 });
+
+test('windows and doors are experimental: off by default, keep the QR scannable when turned on', async ({ page }) => {
+  await expect(page.locator('#exp-facades')).not.toBeChecked();
+  await expect(page.locator('#exp-facades-disclaimer')).toBeHidden();
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok');
+
+  await page.check('#exp-facades');
+  await expect(page.locator('#exp-facades-disclaimer')).toBeVisible();
+  await expect(page.locator('#exp-facades-disclaimer')).toHaveText(/Experimental/);
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok');
+
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-city')]);
+  const withFacades = (await readFile((await dl.path())!)).length;
+  await page.uncheck('#exp-facades');
+  await expect(page.locator('#exp-facades-disclaimer')).toBeHidden();
+  const [plainDl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-city')]);
+  expect(withFacades).toBeGreaterThan((await readFile((await plainDl.path())!)).length);
+});

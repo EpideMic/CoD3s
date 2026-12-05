@@ -36,8 +36,10 @@ Specification: [SPEC.md](SPEC.md) · Project status, tests and known issues: [ST
 5. **Download and print.** The app tells you the exact layer for the colour change.
 
 **Experimental** (last section of the left panel, off by default): *real-world city styles*
-(heights from a real skyline) and *3MF export* for AMS / MMU printers. Each shows a short
-warning when turned on.
+(heights from a real skyline), *3MF export* for AMS / MMU printers and *windows and doors* on
+the buildings. Each shows a short warning when turned on. Windows and doors are cut into the
+walls with sloped tops, so they print without supports and the view from above (the QR) stays
+the same.
 
 ### Printing
 

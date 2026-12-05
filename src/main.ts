@@ -885,6 +885,19 @@ $<HTMLInputElement>('exp-3mf').checked = false;
 applyExperimental3mf();
 $('exp-3mf').addEventListener('change', applyExperimental3mf);
 
+// Experimental: windows and doors cut into the walls; off by default, with a disclaimer.
+const expFacadesEl = $<HTMLInputElement>('exp-facades');
+function applyExperimentalFacades(rebuild: boolean) {
+  const on = expFacadesEl.checked;
+  $('exp-facades-disclaimer').hidden = !on;
+  if (state.params.facades === on) return;
+  state.params = { ...state.params, facades: on };
+  if (rebuild) regenerate(false);
+}
+expFacadesEl.checked = false;
+applyExperimentalFacades(false);
+expFacadesEl.addEventListener('change', () => applyExperimentalFacades(true));
+
 styleEl.addEventListener('change', () => {
   animateNext = true;
   state.params = { ...state.params, cityStyle: normalizeParams({ cityStyle: styleEl.value }).cityStyle };
