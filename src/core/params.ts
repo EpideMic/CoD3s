@@ -19,6 +19,8 @@ export interface CityParams {
   setbackChance: number;
   /** 'generic' or the id of a real-city height map (cityStyles.ts). */
   cityStyle: string;
+  /** Experimental: windows and doors recessed into the walls (mesh.ts, FacadeOptions). */
+  facades: boolean;
   seed: string;
 }
 
@@ -36,6 +38,7 @@ export const DEFAULT_PARAMS: CityParams = {
   skyscraperChance: 0.06,
   setbackChance: 0.35,
   cityStyle: GENERIC_STYLE,
+  facades: false,
   seed: 'skyline',
 };
 
@@ -88,6 +91,7 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
   out.maxHeight = Math.max(out.minHeight, snap(out.maxHeight, Math.floor));
   out.quietZoneStyle = p.quietZoneStyle === 'flat' ? 'flat' : 'city';
   out.seed = String(p.seed ?? DEFAULT_PARAMS.seed);
+  out.facades = p.facades === true;
   out.cityStyle = findCityStyle(String(p.cityStyle)) ? String(p.cityStyle) : GENERIC_STYLE;
   return out;
 }
