@@ -35,18 +35,16 @@ Specification: [SPEC.md](SPEC.md) · Project status, tests and known issues: [ST
      phone before printing.
 5. **Download and print.** The app tells you the exact layer for the colour change.
 
-**Experimental** (last section of the left panel, off by default): *real-world city styles*
-(heights from a real skyline), *3MF export* for AMS / MMU printers and *windows and doors* on
-the buildings. Each shows a short warning when turned on. Windows and doors are cut into the
-walls with sloped tops, so they print without supports and the view from above (the QR) stays
-the same.
+**Experimental** (last section of the left panel): *real-world city styles* (off by default)
+(heights from a real skyline) and *3MF export* for AMS / MMU printers (on by default). Each shows a short
+warning while on.
 
 ### Printing
 
 | Printer | Files | What to do |
 |---------|-------|------------|
 | One filament at a time (no AMS) | `…-city.stl` | Slice with the layer height you set in the app (first layer too). Add a colour change at the layer the app names (Bambu Studio / OrcaSlicer: right-click the layer slider → *Add color change*; PrusaSlicer: click *+* on the layer slider). Start black, load white when it pauses. |
-| Automatic colour switching (AMS / MMU), *experimental*: turn on *3MF export* under **Experimental** | `…-multi.3mf` | Open it: base and buildings load as one object with two parts. In Bambu Studio (the only slicer it is tested in) they are already on filaments 1 and 2: load black into 1, white into 2. Bambu Studio warns that the file is not from Bambu Lab: that is expected for 3MFs from other apps (click OK if asked). |
+| Automatic colour switching (AMS / MMU), *experimental*: *3MF export* under **Experimental** (on by default) | `…-multi.3mf` | Open it: base and buildings load as one object with two parts. In Bambu Studio (the only slicer it is tested in) they are already on filaments 1 and 2: load black into 1, white into 2. Bambu Studio warns that the file is not from Bambu Lab: that is expected for 3MFs from other apps (click OK if asked). |
 | Automatic colour switching (AMS / MMU) | `…-base.stl` + `…-buildings.stl` | Import both together and answer *Yes* to “load as a single object with multiple parts”. Assign black to the base and white to the buildings. |
 | Model bigger than the bed | `…-tiles.zip` | Holds the city, base and buildings STLs per tile (`A1`, `A2`, …; plus a 3MF when 3MF export is on) and `layout.txt`. Row A is the top edge as the code is read, column 1 the left edge. Print each tile the same way, then glue them edge to edge on a flat board. |
 
