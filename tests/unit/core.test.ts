@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createRng, hashString } from '../../src/core/rng';
 import { decodeQr, encodeQr, rasterizeModules } from '../../src/core/qr';
 import { generateCity, quantizeHeight } from '../../src/core/city';
-import { buildHeightfieldMesh, buildCityMeshes } from '../../src/core/mesh';
+import { buildHeightfieldMesh, buildCityMeshes, facadeLayout } from '../../src/core/mesh';
 import { meshToStl, parseStl, stlByteLength } from '../../src/core/stl';
 import { DEFAULT_PARAMS, normalizeParams, printWarnings, snapNote } from '../../src/core/params';
 import { buildWifi, parseWifi } from '../../src/core/wifi';
@@ -11,7 +11,7 @@ import { buildTiles, tileLayout, tileName } from '../../src/core/tiles';
 import { createZip, crc32 } from '../../src/core/zip';
 import { cityTo3mf } from '../../src/core/threemf';
 import { findCityStyle, sampleProfile } from '../../src/core/cityStyles';
-import { bounds, degenerateTriangles, nonManifoldEdges, readStoredZip, signedVolume, topZAt, unmatchedEdges } from './helpers';
+import { bounds, degenerateTriangles, nonManifoldEdges, overhangs, readStoredZip, signedVolume, topZAt, unmatchedEdges } from './helpers';
 
 const URL = 'https://example.com/hello-skyline';
 
@@ -458,6 +458,102 @@ describe('sizing and tiles', () => {
       vol += signedVolume(t.meshes.combined);
     }
     expect(vol / signedVolume(m.meshes.combined)).toBeCloseTo(1, 6);
+  });
+});
+
+describe('façades (experimental)', () => {
+  const closed = (mesh: Parameters<typeof unmatchedEdges>[0]) => {
+    expect(unmatchedEdges(mesh)).toBe(0);
+    expect(nonManifoldEdges(mesh)).toBe(0);
+    expect(degenerateTriangles(mesh)).toBe(0);
+  };
+
+  it('are off by default and leave the plain model untouched', () => {
+    expect(DEFAULT_PARAMS.facades).toBe(false);
+    expect(normalizeParams({ facades: 'yes' as unknown as boolean }).facades).toBe(false);
+    const a = buildModel(URL, 'Q', { seed: 'f' });
+    const b = buildModel(URL, 'Q', { seed: 'f', facades: false });
+    expect(b.meshes.combined.positions).toEqual(a.meshes.combined.positions);
+  });
+
+  it('cut recessed openings: closed meshes, less volume, no support needed', () => {
+    for (const [moduleSize, layerHeight, maxHeight] of [[3, 0.16, 12], [2, 0.2, 8], [6, 0.12, 20], [9, 0.28, 30]]) {
+      const p = { seed: 'facade', moduleSize, layerHeight, maxHeight };
+      const plain = buildModel(URL, 'Q', p).meshes;
+      const m = buildModel(URL, 'Q', { ...p, facades: true }).meshes;
+      for (const mesh of [m.combined, m.base, m.buildings]) closed(mesh);
+      expect(m.combined.triangleCount).toBeGreaterThan(plain.combined.triangleCount);
+      expect(signedVolume(m.combined)).toBeLessThan(signedVolume(plain.combined));
+      // Openings are only cut out of the buildings: the base plate is identical.
+      expect(signedVolume(m.base)).toBeCloseTo(signedVolume(plain.base), 6);
+      expect(signedVolume(m.base) + signedVolume(m.buildings)).toBeCloseTo(signedVolume(m.combined), 2);
+      // Only the bottom faces touch nothing above them; every other downward face is ≥ 45°.
+      expect(overhangs(plain.combined, 0)).toBe(0);
+      expect(overhangs(m.combined, 0)).toBe(0);
+      expect(overhangs(m.buildings, buildModel(URL, 'Q', p).params.baseThickness)).toBe(0);
+      // Same footprint and height: nothing sticks out over a street.
+      expect(bounds(m.combined)).toEqual(bounds(plain.combined));
+    }
+  });
+
+  it('keep every opening on whole layers and inside the walls', () => {
+    const f = facadeLayout(3, 0.16)!;
+    for (const v of [f.pitch, f.sill, f.opening, f.topMargin]) expect(Math.abs(v / 0.16 - Math.round(v / 0.16))).toBeLessThan(1e-6);
+    for (const v of [f.rise]) expect(Math.abs(v / 0.16 - Math.round(v / 0.16))).toBeLessThan(1e-6);
+    expect(f.rise).toBeGreaterThan(f.depth); // lintel steeper than 45°
+    expect(f.opening).toBeGreaterThanOrEqual(f.rise + 0.16 - 1e-9);
+    for (const [a, b] of f.columns) {
+      expect(a).toBeGreaterThan(f.depth);
+      expect(3 - b).toBeGreaterThan(f.depth);
+    }
+    expect(facadeLayout(1, 0.16)).toBeNull();
+  });
+
+  it('do not change the top view: the QR still decodes from above', () => {
+    for (const [text, ecl, seed] of [[URL, 'Q', 'a'], ['WIFI:S:Net;T:WPA;P:secret;;', 'H', 'c']] as const) {
+      const { city, params, meshes } = buildModel(text, ecl, { seed, facades: true, maxHeight: 14 });
+      const n = city.size;
+      const s = params.moduleSize;
+      const dark = new Uint8Array(n * n);
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          const z = topZAt(meshes.combined, (c + 0.37) * s, (n - r - 0.61) * s);
+          const want = city.light[r * n + c] ? params.baseThickness + city.heights[r * n + c] : params.baseThickness;
+          expect(z).toBeCloseTo(want, 4);
+          dark[r * n + c] = z > params.baseThickness + 1e-3 ? 0 : 1;
+        }
+      }
+      const img = rasterizeModules(dark, n, 5, 2);
+      expect(decodeQr(img.data, img.width, img.height)?.text).toBe(text);
+    }
+  });
+
+  it('give tiles the same openings as the whole model, none in the seams', () => {
+    const m = buildModel(URL, 'M', { seed: 'tiles', facades: true, maxHeight: 14 }, 400);
+    const layout = tileLayout(m.city.size, m.params.moduleSize, 150);
+    let vol = 0;
+    for (const t of buildTiles(m.city, m.params, layout)) {
+      for (const mesh of [t.meshes.combined, t.meshes.base, t.meshes.buildings]) closed(mesh);
+      vol += signedVolume(t.meshes.combined);
+    }
+    expect(vol / signedVolume(m.meshes.combined)).toBeCloseTo(1, 6);
+  });
+
+  it('stay watertight on adversarial patterns', () => {
+    const rng = createRng('facade-adv');
+    for (let trial = 0; trial < 30; trial++) {
+      const cols = 1 + Math.floor(rng() * 8);
+      const rows = 1 + Math.floor(rng() * 8);
+      const z = new Float64Array(cols * rows);
+      for (let i = 0; i < z.length; i++) {
+        const k = rng();
+        z[i] = k < 0.25 ? NaN : k < 0.4 ? 1 : 1 + Math.floor(rng() * 40) * 0.2;
+      }
+      const opts = { ground: 1, layerHeight: 0.2, outsideZ: () => (rng() < 0.5 ? NaN : 2) };
+      const m = buildHeightfieldMesh({ cols, rows, cell: 3, z }, 0, [1], undefined, opts);
+      closed(m);
+      expect(overhangs(m, 0)).toBe(0);
+    }
   });
 });
 

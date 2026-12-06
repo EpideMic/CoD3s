@@ -112,3 +112,24 @@ export function nonManifoldEdges(mesh: Mesh): number {
   for (const c of counts.values()) if (c !== 2) n++;
   return n;
 }
+
+/**
+ * Downward-facing triangles flatter than `maxAngle`° from vertical whose lowest point is above
+ * `bedZ`: overhangs a slicer would want to support. Specks under `minArea` mm² (the 0.02 mm
+ * weld posts) are ignored: no slicer can print or support them.
+ */
+export function overhangs(mesh: Mesh, bedZ: number, maxAngle = 45, minArea = 0.01): number {
+  const p = mesh.positions;
+  const limit = -Math.sin((maxAngle * Math.PI) / 180) - 1e-6;
+  let n = 0;
+  for (let t = 0; t < mesh.triangleCount; t++) {
+    const k = t * 9;
+    const ux = p[k + 3] - p[k], uy = p[k + 4] - p[k + 1], uz = p[k + 5] - p[k + 2];
+    const vx = p[k + 6] - p[k], vy = p[k + 7] - p[k + 1], vz = p[k + 8] - p[k + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len / 2 < minArea || nz / len >= limit) continue;
+    if (Math.min(p[k + 2], p[k + 5], p[k + 8]) > bedZ + 1e-4) n++;
+  }
+  return n;
+}

@@ -90,13 +90,112 @@ interface EdgeSplit {
   M: number;
 }
 
+/**
+ * Experimental house façades: windows and doors recessed into the walls.
+ *
+ * Openings are cut *into* the taller cell, never out of it, so nothing changes in the top view
+ * (the QR) and nothing hangs over a street. Each opening has a flat sill and a sloped lintel
+ * (steeper than 45°) instead of a flat ceiling, so it prints without supports. All Z values sit
+ * on the layer grid.
+ */
+export interface FacadeOptions {
+  /** Street level (top of the base plate). Openings start above it. */
+  ground: number;
+  layerHeight: number;
+  /** Top Z of a cell outside this grid (tile neighbours in the full city), NaN if none. */
+  outsideZ?: (r: number, c: number) => number;
+  /** Grid offset in the full city, so door placement is the same in tiles and the whole model. */
+  origin?: { r: number; c: number };
+}
+
+/** Sizes of the façade openings for one cell size, or null when cells are too small for them. */
+export interface FacadeLayout {
+  /** Recess depth (mm). */
+  depth: number;
+  /** Drop of the sloped lintel over that depth (mm, whole layers, ≥ 1.2 × depth: steeper than 45°). */
+  rise: number;
+  /** Opening intervals along a wall, measured from its start (mm). */
+  columns: [number, number][];
+  /** Floor-to-floor height, sill height above each floor, opening height (mm, whole layers). */
+  pitch: number;
+  sill: number;
+  opening: number;
+  /** Solid wall left above the top opening (mm). */
+  topMargin: number;
+  layer: number;
+}
+
+const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+
+export function facadeLayout(cell: number, layer: number): FacadeLayout | null {
+  const L = layer;
+  const layers = (mm: number, min = 1) => Math.max(min, Math.round(mm / L - 1e-9)) * L;
+  const depth = Math.min(0.6, Math.max(0.3, 0.14 * cell));
+  const count = Math.max(1, Math.floor(cell / 4));
+  const seg = cell / count;
+  const width = Math.min(2.4, Math.max(0.7, 0.36 * seg));
+  // Keep the recesses of two walls meeting at a corner (and of opposite walls) apart.
+  if ((seg - width) / 2 < depth + 0.1 || cell < 2 * depth + 0.6) return null;
+  const columns: [number, number][] = [];
+  for (let k = 0; k < count; k++) {
+    const a = r6(k * seg + (seg - width) / 2);
+    columns.push([a, r6(a + width)]);
+  }
+  const pitch = r6(layers(Math.max(1.4, 0.55 * cell), 4));
+  const sill = r6(layers(0.25 * pitch));
+  const rise = r6(Math.ceil((1.2 * depth) / L - 1e-9) * L);
+  // Back wall of the opening at least one layer tall above the sill.
+  const opening = r6(Math.max(layers(0.55 * pitch, 2), rise + L));
+  const topMargin = r6(Math.max(2 * L, Math.ceil(0.3 / L - 1e-9) * L));
+  return { depth, rise, columns, pitch, sill, opening, topMargin, layer: L };
+}
+
+/** Openings [bottom, top] in one wall column, from the lower and upper edge of the wall. */
+function openingsFor(f: FacadeLayout, ground: number, faceLo: number, hi: number, door: boolean): [number, number][] {
+  const L = f.layer;
+  const out: [number, number][] = [];
+  let firstWindow = 0;
+  if (door && faceLo <= ground + 1e-9) {
+    const zb = r6(ground + L);
+    const zt = r6(ground + f.sill + f.opening);
+    if (zt <= hi - f.topMargin + 1e-9 && zt - zb >= f.rise + L - 1e-9) {
+      out.push([zb, zt]);
+      firstWindow = 1;
+    }
+  }
+  for (let k = firstWindow; ; k++) {
+    const zb = r6(ground + k * f.pitch + f.sill);
+    const zt = r6(zb + f.opening);
+    if (zt > hi - f.topMargin + 1e-9) break;
+    if (zb >= faceLo + L - 1e-9) out.push([zb, zt]);
+  }
+  return out;
+}
+
+/** Deterministic 0..1 per wall, independent of tiling. */
+function wallHash(r: number, c: number, side: number): number {
+  let h = (r * 73856093) ^ (c * 19349663) ^ (side * 83492791);
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Share of street-level walls (middle column) that get a door instead of a window. */
+const DOOR_CHANCE = 0.3;
+
 function addTo<K, V>(map: Map<K, V[]>, key: K, v: V) {
   const list = map.get(key);
   if (list) list.push(v);
   else map.set(key, [v]);
 }
 
-export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels: number[] = [], weld = WELD): Mesh {
+export function buildHeightfieldMesh(
+  hf: HeightField,
+  floor: number,
+  extraLevels: number[] = [],
+  weld = WELD,
+  facade?: FacadeOptions,
+): Mesh {
   const { cols, rows, cell, z } = hf;
   const cellY = hf.cellY ?? cell;
   const out = new TriBuffer();
@@ -194,7 +293,7 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
     }
   };
 
-  const wall = (pi: number, pj: number, qi: number, qj: number, lo: number, hi: number, nx: number, ny: number) => {
+  const wall = (pi: number, pj: number, qi: number, qj: number, lo: number, hi: number, nx: number, ny: number, list?: FacadeCol[]) => {
     const sp = splits.get(edgeKey(pi, pj, qi, qj)) ?? [];
     const sP = sp.find((s) => s.i === pi && s.j === pj);
     const sQ = sp.find((s) => s.i === qi && s.j === qj);
@@ -203,7 +302,8 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
         ? { x: s.at.x, y: s.at.y, lv: uniq([lo, s.m, s.M, hi]) }
         : { x: X(gi), y: Y(gj), lv: inRange(levelsAt(gi, gj), lo, hi) };
     const a = end(pi, pj, sP), b = end(qi, qj, sQ);
-    strip(a.x, a.y, a.lv, b.x, b.y, b.lv, nx, ny);
+    if (list) facadeBands(list, a, b, lo, hi, nx, ny);
+    else strip(a.x, a.y, a.lv, b.x, b.y, b.lv, nx, ny);
     // Next to a post the wall only shows below and above it.
     const ends: [number, number, EdgeSplit | undefined][] = [[pi, pj, sP], [qi, qj, sQ]];
     for (const [gi, gj, s] of ends) {
@@ -212,6 +312,95 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
       if (s.m > lo) strip(X(gi), Y(gj), inRange(lv, lo, s.m), s.at.x, s.at.y, [lo, s.m], nx, ny);
       if (hi > s.M) strip(X(gi), Y(gj), inRange(lv, s.M, hi), s.at.x, s.at.y, [s.M, hi], nx, ny);
     }
+  };
+
+  // Façades: plan every wall's openings first, because they add vertices to the top edge of
+  // the wall (this cell's top face) and to its bottom edge (the lower neighbour's top face, or
+  // this cell's bottom face), and those faces may be emitted before the wall.
+  type FacadeCol = { a: Pt; b: Pt; ops: [number, number][]; lv: number[] };
+  const plans = new Map<number, FacadeCol[]>();
+  const fl = facade && cellY === cell ? facadeLayout(cell, facade.layerHeight) : null;
+  // Per side (N, S, W, E): neighbour offset, wall start/end grid points relative to (c, r), outward normal.
+  const SIDES = [
+    { dr: -1, dc: 0, p: [0, 0], q: [1, 0], n: [0, 1] },
+    { dr: 1, dc: 0, p: [0, 1], q: [1, 1], n: [0, -1] },
+    { dr: 0, dc: -1, p: [0, 0], q: [0, 1], n: [-1, 0] },
+    { dr: 0, dc: 1, p: [1, 0], q: [1, 1], n: [1, 0] },
+  ] as const;
+  if (facade && fl) {
+    const ground = facade.ground;
+    const doorCol = Math.floor(fl.columns.length / 2);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const h = cellZ(r, c);
+        if (!filled(h)) continue;
+        const idx = r * cols + c;
+        SIDES.forEach((s, side) => {
+          const nr = r + s.dr, nc = c + s.dc;
+          const nz = cellZ(nr, nc);
+          const lo = lower(nz);
+          if (lo >= h) return;
+          const pi = c + s.p[0], pj = r + s.p[1], qi = c + s.q[0], qj = r + s.q[1];
+          const inside = nr >= 0 && nc >= 0 && nr < rows && nc < cols;
+          let faceLo = Math.max(lo, ground);
+          if (!inside) {
+            const oz = facade.outsideZ?.(nr, nc) ?? NaN;
+            if (!Number.isNaN(oz)) faceLo = Math.max(faceLo, oz);
+          }
+          if (faceLo >= h) return;
+          const door = wallHash(r + (facade.origin?.r ?? 0), c + (facade.origin?.c ?? 0), side) < DOOR_CHANCE;
+          const ux = Math.sign(qi - pi), uy = -Math.sign(qj - pj);
+          const pos = (t: number): Pt => ({ x: X(pi) + ux * t, y: Y(pj) + uy * t });
+          const list: FacadeCol[] = [];
+          fl.columns.forEach(([ta, tb], k) => {
+            const ops = openingsFor(fl, ground, faceLo, h, door && k === doorCol);
+            if (ops.length) list.push({ a: pos(ta), b: pos(tb), ops, lv: uniq([lo, h, ...ops.flat()]) });
+          });
+          if (!list.length) return;
+          plans.set(idx * 4 + side, list);
+          const below = inside && filled(nz) ? topExtra : bottomExtra;
+          const belowIdx = inside && filled(nz) ? nr * cols + nc : idx;
+          for (const col of list) {
+            addTo(topExtra, idx, col.a);
+            addTo(topExtra, idx, col.b);
+            addTo(below, belowIdx, col.a);
+            addTo(below, belowIdx, col.b);
+          }
+        });
+      }
+    }
+  }
+
+  const quad = (p: number[][], nx: number, ny: number, nz: number) => {
+    out.push(p[0], p[1], p[2], nx, ny, nz);
+    out.push(p[0], p[2], p[3], nx, ny, nz);
+  };
+
+  type Line = { x: number; y: number; lv: number[] };
+  /** The part of a wall between two vertical lines, with recessed openings in its columns. */
+  const facadeBands = (list: FacadeCol[], start: Line, end: Line, lo: number, hi: number, nx: number, ny: number) => {
+    const d = fl!.depth, rise = fl!.rise;
+    let prev = start;
+    for (const { a, b, ops, lv } of list) {
+      strip(prev.x, prev.y, prev.lv, a.x, a.y, lv, nx, ny);
+      const ux = Math.sign(b.x - a.x), uy = Math.sign(b.y - a.y);
+      const a2 = { x: a.x - nx * d, y: a.y - ny * d };
+      const b2 = { x: b.x - nx * d, y: b.y - ny * d };
+      let z0 = lo;
+      for (const [zb, zt] of ops) {
+        strip(a.x, a.y, [z0, zb], b.x, b.y, [z0, zb], nx, ny);
+        z0 = zt;
+        const zl = r6(zt - rise); // sloped lintel: no flat ceiling to bridge
+        quad([[a.x, a.y, zb], [b.x, b.y, zb], [b2.x, b2.y, zb], [a2.x, a2.y, zb]], 0, 0, 1);
+        quad([[a.x, a.y, zt], [b.x, b.y, zt], [b2.x, b2.y, zl], [a2.x, a2.y, zl]], nx, ny, -1);
+        quad([[a.x, a.y, zb], [a.x, a.y, zt], [a2.x, a2.y, zl], [a2.x, a2.y, zb]], ux, uy, 0);
+        quad([[b.x, b.y, zb], [b.x, b.y, zt], [b2.x, b2.y, zl], [b2.x, b2.y, zb]], -ux, -uy, 0);
+        quad([[a2.x, a2.y, zb], [b2.x, b2.y, zb], [b2.x, b2.y, zl], [a2.x, a2.y, zl]], nx, ny, 0);
+      }
+      strip(a.x, a.y, [z0, hi], b.x, b.y, [z0, hi], nx, ny);
+      prev = { x: b.x, y: b.y, lv };
+    }
+    strip(prev.x, prev.y, prev.lv, end.x, end.y, end.lv, nx, ny);
   };
 
   const onSeg = (p: Pt, a: Pt, b: Pt) =>
@@ -256,14 +445,12 @@ export function buildHeightfieldMesh(hf: HeightField, floor: number, extraLevels
       face(r, c, h, 1, topExtra.get(idx), notches.get(idx));
       face(r, c, floor, -1, bottomExtra.get(idx), undefined);
       // Walls towards lower neighbours.
-      const n = lower(cellZ(r - 1, c));
-      if (n < h) wall(c, r, c + 1, r, n, h, 0, 1);
-      const s = lower(cellZ(r + 1, c));
-      if (s < h) wall(c, r + 1, c + 1, r + 1, s, h, 0, -1);
-      const w = lower(cellZ(r, c - 1));
-      if (w < h) wall(c, r, c, r + 1, w, h, -1, 0);
-      const e = lower(cellZ(r, c + 1));
-      if (e < h) wall(c + 1, r, c + 1, r + 1, e, h, 1, 0);
+      SIDES.forEach((sd, side) => {
+        const lo = lower(cellZ(r + sd.dr, c + sd.dc));
+        if (lo >= h) return;
+        const pi = c + sd.p[0], pj = r + sd.p[1], qi = c + sd.q[0], qj = r + sd.q[1];
+        wall(pi, pj, qi, qj, lo, h, sd.n[0], sd.n[1], plans.get(idx * 4 + side));
+      });
     }
   }
 
@@ -333,10 +520,25 @@ export function buildCityMeshes(city: CityGrid, p: CityParams, rect?: GridRect):
     }
   }
   const m = p.moduleSize;
+  // Façade openings depend on the true neighbour across a tile cut, so tiles get the same
+  // windows as the whole model and none in the glued seam.
+  const facade: FacadeOptions | undefined = p.facades
+    ? {
+        ground: base,
+        layerHeight: p.layerHeight,
+        origin: { r: r0, c: c0 },
+        outsideZ: (r, c) => {
+          const gr = r0 + r, gc = c0 + c;
+          if (gr < 0 || gc < 0 || gr >= n || gc >= n) return NaN;
+          const i = gr * n + gc;
+          return city.light[i] ? base + city.heights[i] : base;
+        },
+      }
+    : undefined;
   return {
-    combined: buildHeightfieldMesh({ cols, rows, cell: m, z: zCombined }, 0, [base]),
+    combined: buildHeightfieldMesh({ cols, rows, cell: m, z: zCombined }, 0, [base], WELD, facade),
     base: buildHeightfieldMesh({ cols: 1, rows: 1, cell: cols * m, cellY: rows * m, z: Float64Array.of(base) }, 0),
-    buildings: buildHeightfieldMesh({ cols, rows, cell: m, z: zBuildings }, base),
+    buildings: buildHeightfieldMesh({ cols, rows, cell: m, z: zBuildings }, base, [], WELD, facade),
     footprint: cols * m,
     depth: rows * m,
     height: base + maxH,
