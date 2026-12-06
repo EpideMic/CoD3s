@@ -105,3 +105,18 @@ any web server or under a sub-path.
   push/PR, and deploys from `main`. Only the deploy job gets Pages permissions, and deploys are
   never cancelled mid-flight. Enable it under *Settings → Pages → Source: GitHub Actions*.
 - **Any static host**: upload `dist/`.
+
+## License & support
+
+CoD3s is **free for non-commercial use** under the
+[PolyForm Noncommercial License 1.0.0](LICENSE): personal, hobby, educational, research and
+charitable use are all welcome. Using the code in a commercial product or service is not
+allowed. If you would like to do that, please ask.
+
+**Models you make with CoD3s are yours**, including to print, gift or sell.
+
+Third-party parts keep their own licenses: three.js and qrcode (MIT), jsQR (Apache-2.0).
+City height data: GHSL GHS-BUILT-H R2023A (© European Union, CC BY 4.0); landmarks: Wikidata (CC0).
+
+CoD3s costs nothing and never will. If it was useful to you, you can support my work on
+[Ko-fi](https://ko-fi.com/T0Q82BXFGL) ☕. Thank you!
