@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createRng, hashString } from '../../src/core/rng';
-import { decodeQr, encodeQr, rasterizeModules } from '../../src/core/qr';
+import { decodeQr, encodeQr } from '../../src/core/qr';
 import { generateCity, quantizeHeight } from '../../src/core/city';
 import { buildHeightfieldMesh, buildCityMeshes, facadeLayout } from '../../src/core/mesh';
-import { meshToStl, parseStl, stlByteLength } from '../../src/core/stl';
+import { meshToStl, stlByteLength } from '../../src/core/stl';
 import { DEFAULT_PARAMS, normalizeParams, printWarnings, snapNote } from '../../src/core/params';
 import { buildWifi, parseWifi } from '../../src/core/wifi';
 import { buildModel, fileStem } from '../../src/core/pipeline';
@@ -11,7 +11,18 @@ import { buildTiles, tileLayout, tileName } from '../../src/core/tiles';
 import { createZip, crc32 } from '../../src/core/zip';
 import { cityTo3mf } from '../../src/core/threemf';
 import { findCityStyle, sampleProfile } from '../../src/core/cityStyles';
-import { bounds, degenerateTriangles, nonManifoldEdges, overhangs, readStoredZip, signedVolume, topZAt, unmatchedEdges } from './helpers';
+import {
+  bounds,
+  degenerateTriangles,
+  nonManifoldEdges,
+  overhangs,
+  parseStl,
+  rasterizeModules,
+  readStoredZip,
+  signedVolume,
+  topViewDark,
+  unmatchedEdges,
+} from './helpers';
 
 const URL = 'https://example.com/hello-skyline';
 
@@ -274,17 +285,7 @@ describe('mesh', () => {
       const model = buildModel(text, ecl, { seed });
       const { city, params, meshes } = model;
       const n = city.size;
-      const s = params.moduleSize;
-      const dark = new Uint8Array(n * n);
-      for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          // Sample slightly off-centre to avoid the quad diagonal; image row 0 = +Y.
-          const x = (c + 0.37) * s;
-          const y = (n - r - 0.61) * s;
-          const z = topZAt(meshes.combined, x, y);
-          dark[r * n + c] = z > params.baseThickness + 1e-3 ? 0 : 1;
-        }
-      }
+      const dark = topViewDark(meshes.combined, n, params.moduleSize, params.baseThickness);
       const img = rasterizeModules(dark, n, 5, 2);
       expect(decodeQr(img.data, img.width, img.height)?.text).toBe(text);
     }
@@ -322,13 +323,7 @@ describe('property: random content and extreme parameters', () => {
       expect(nonManifoldEdges(meshes.buildings)).toBe(0);
       for (let i = 0; i < city.heights.length; i++) expect(city.heights[i]).toBeLessThanOrEqual(p.maxHeight + 1e-9);
       const n = city.size;
-      const dark = new Uint8Array(n * n);
-      for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          const z = topZAt(meshes.combined, (c + 0.37) * p.moduleSize, (n - r - 0.61) * p.moduleSize);
-          dark[r * n + c] = z > p.baseThickness + 1e-3 ? 0 : 1;
-        }
-      }
+      const dark = topViewDark(meshes.combined, n, p.moduleSize, p.baseThickness);
       const img = rasterizeModules(dark, n, 4, 0);
       expect(decodeQr(img.data, img.width, img.height)?.text, JSON.stringify({ text, params })).toBe(text);
     }
@@ -513,16 +508,10 @@ describe('façades (experimental)', () => {
     for (const [text, ecl, seed] of [[URL, 'Q', 'a'], ['WIFI:S:Net;T:WPA;P:secret;;', 'H', 'c']] as const) {
       const { city, params, meshes } = buildModel(text, ecl, { seed, facades: true, maxHeight: 14 });
       const n = city.size;
-      const s = params.moduleSize;
-      const dark = new Uint8Array(n * n);
-      for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          const z = topZAt(meshes.combined, (c + 0.37) * s, (n - r - 0.61) * s);
-          const want = city.light[r * n + c] ? params.baseThickness + city.heights[r * n + c] : params.baseThickness;
-          expect(z).toBeCloseTo(want, 4);
-          dark[r * n + c] = z > params.baseThickness + 1e-3 ? 0 : 1;
-        }
-      }
+      const dark = topViewDark(meshes.combined, n, params.moduleSize, params.baseThickness, (r, c, z) => {
+        const want = city.light[r * n + c] ? params.baseThickness + city.heights[r * n + c] : params.baseThickness;
+        expect(z).toBeCloseTo(want, 4);
+      });
       const img = rasterizeModules(dark, n, 5, 2);
       expect(decodeQr(img.data, img.width, img.height)?.text).toBe(text);
     }

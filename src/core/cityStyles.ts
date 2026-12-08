@@ -36,7 +36,7 @@ const REFERENCE_M = 300;
  * blocks apart while 250 m towers still stand out, and the shared reference keeps cities
  * different: Paris stays an even mid-rise city, Manhattan gets two tall clusters.
  */
-export function heightToProfile(m: number): number {
+function heightToProfile(m: number): number {
   if (m <= FLOOR_M) return 0;
   return Math.min(1, Math.log(m / FLOOR_M) / Math.log(REFERENCE_M / FLOOR_M));
 }

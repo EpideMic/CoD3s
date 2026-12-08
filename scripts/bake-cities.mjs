@@ -229,10 +229,9 @@ Data: GHSL GHS-BUILT-H R2023A (CC BY 4.0, © European Union), Wikidata (CC0).</p
 
 async function main() {
   const { grid, only } = args();
-  const cities = JSON.parse(await readFile(join(ROOT, 'scripts', 'cities.json'), 'utf8')).filter(
-    (c) => !only || only.includes(c.id),
-  );
-  const styles = [];
+  const allCities = JSON.parse(await readFile(join(ROOT, 'scripts', 'cities.json'), 'utf8'));
+  const cities = allCities.filter((c) => !only || only.includes(c.id));
+  const baked = new Map();
   for (const city of cities) {
     const box = boxFor(city);
     const rc = tileFor(city.lat, city.lon);
@@ -241,9 +240,13 @@ async function main() {
     const marks = await landmarks(city, box);
     const placed = stamp(heights, grid, box, marks);
     const encoded = encode(heights);
-    styles.push({ id: city.id, name: city.name, sizeKm: city.sizeKm, grid, ...encoded, landmarks: placed.slice(0, 10) });
+    baked.set(city.id, { id: city.id, name: city.name, sizeKm: city.sizeKm, grid, ...encoded, landmarks: placed.slice(0, 10) });
     console.log(`${city.id.padEnd(10)} tile ${rc}  ${src.w}x${src.h} px -> ${grid}x${grid}  max ${encoded.maxM} m  landmarks ${placed.length}`);
   }
+  // With --only, keep the other cities from the existing output instead of dropping them.
+  const previous = only && existsSync(OUT) ? JSON.parse(await readFile(OUT, 'utf8')).styles : [];
+  const kept = new Map(previous.map((s) => [s.id, s]));
+  const styles = allCities.map((c) => baked.get(c.id) ?? kept.get(c.id)).filter(Boolean);
   const payload = {
     attribution:
       'Building heights: GHSL GHS-BUILT-H R2023A (European Commission JRC, CC BY 4.0), pooled and rescaled. Landmarks: Wikidata (CC0).',

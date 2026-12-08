@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run typecheck && npm test && npx vite build
+RUN npm test && npm run build
 
 # --- runtime stage (non-root nginx, listens on 8080) ---------------------
 FROM nginxinc/nginx-unprivileged:1.27-alpine

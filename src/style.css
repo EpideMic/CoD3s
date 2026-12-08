@@ -8,6 +8,9 @@
   --accent: #f5a524;
   --ok: #3fb950;
   --err: #f85149;
+  --err-bg: #2a1414;
+  --err-line: #7d2b28;
+  --warn-bg: #2a2416;
   --radius: 10px;
   color-scheme: dark;
 }
@@ -87,7 +90,7 @@ h2 {
   transition: border-color 0.15s, background 0.15s;
 }
 .dropzone:hover, .dropzone:focus-visible, .dropzone.over { border-color: var(--accent); outline: none; }
-.dropzone.over { background: #2a2416; }
+.dropzone.over { background: var(--warn-bg); }
 .dropzone span { color: var(--muted); font-size: 12.5px; }
 
 .field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
@@ -139,7 +142,7 @@ button.secondary:hover { border-color: var(--accent); }
 
 .scan { padding: 9px 11px; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere; border: 1px solid var(--line); }
 .scan.ok { border-color: #2c6e3a; background: #11261a; }
-.scan.fail { border-color: #7d2b28; background: #2a1414; }
+.scan.fail { border-color: var(--err-line); background: var(--err-bg); }
 .scan.pending { color: var(--muted); }
 
 
@@ -149,7 +152,7 @@ button.secondary:hover { border-color: var(--accent); }
 
 .downloads { display: flex; flex-direction: column; gap: 8px; }
 .downloads > button { width: 100%; padding: 10px; }
-.hint { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; }
 .hint b { color: var(--text); font-weight: 600; }
 
 .stage { position: relative; min-width: 0; }
@@ -164,8 +167,8 @@ button.secondary:hover { border-color: var(--accent); }
   inset: auto 16px 16px 16px;
   padding: 12px;
   border-radius: 8px;
-  background: #2a1414;
-  border: 1px solid #7d2b28;
+  background: var(--err-bg);
+  border: 1px solid var(--err-line);
 }
 
 .gesture-hint {
@@ -182,16 +185,11 @@ button.secondary:hover { border-color: var(--accent); }
   pointer-events: none;
 }
 
-@media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: 42vh auto auto; grid-template-areas: 'stage' 'panel' 'result'; height: auto; }
-  .stage { height: 42vh; }
-  .panel { border-right: 0; border-top: 1px solid var(--line); }
-}
 @media (max-width: 860px) and (pointer: coarse) {
   .gesture-hint { display: block; }
 }
 
-.scan.warn { border-color: #6b5520; background: #2a2416; }
+.scan.warn { border-color: #6b5520; background: var(--warn-bg); }
 .scan .sub { margin-top: 4px; font-size: 12.5px; color: var(--muted); overflow-wrap: normal; }
 
 .tabs { display: flex; gap: 6px; margin-top: 10px; }
@@ -204,7 +202,6 @@ button.secondary:hover { border-color: var(--accent); }
 .check { display: flex; gap: 6px; align-items: center; padding-bottom: 8px; font-size: 12.5px; }
 .field small, .slider-hint { color: var(--muted); font-size: 12.5px; }
 .slider-hint { margin-top: -2px; }
-.hint { margin: 0 0 8px; }
 .downloads button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 .scan.stale .scan-body { opacity: 0.5; }
 .scan.stale::before {
@@ -224,8 +221,10 @@ button.secondary:hover { border-color: var(--accent); }
 .dl-group .row button { min-width: 0; white-space: normal; }
 .dl-group-inner:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
 .tech { margin: -4px 0 12px; }
-.tech > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-.tech > summary:hover, .tech[open] > summary { color: var(--text); }
+.tech > summary, .advanced > summary, .howto summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.tech > summary:hover, .tech[open] > summary,
+.advanced > summary:hover, .advanced[open] > summary,
+.howto summary:hover, .howto[open] summary { color: var(--text); }
 .tech .stats { margin: 6px 0 0; }
 
 .scan .verdict { font-weight: 700; font-size: 14px; }
@@ -244,13 +243,9 @@ button.secondary:hover { border-color: var(--accent); }
 .presets button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 
 .advanced { margin-top: 12px; }
-.advanced > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-.advanced > summary:hover, .advanced[open] > summary { color: var(--text); }
 .advanced[open] > summary { margin-bottom: 6px; }
 
 .howto { margin-top: 12px; }
-.howto summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
-.howto summary:hover, .howto[open] summary { color: var(--text); }
 .howto .hint { margin-top: 6px; }
 
 /* Fixed to the window, not the stage: on phones the stage is only 42vh tall and the
@@ -304,6 +299,9 @@ button.secondary:hover { border-color: var(--accent); }
 .result-compact { display: none; }
 
 @media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 42vh auto auto; grid-template-areas: 'stage' 'panel' 'result'; height: auto; }
+  .stage { height: 42vh; }
+  .panel { border-right: 0; border-top: 1px solid var(--line); }
   /* A compact bar in normal flow that sticks to the bottom; it never covers the end of the page. */
   .result {
     position: sticky;

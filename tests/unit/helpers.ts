@@ -1,4 +1,5 @@
 import type { Mesh } from '../../src/core/mesh';
+import { stlByteLength } from '../../src/core/stl';
 
 const key = (p: Float32Array, i: number) => `${p[i]},${p[i + 1]},${p[i + 2]}`;
 
@@ -132,4 +133,75 @@ export function overhangs(mesh: Mesh, bedZ: number, maxAngle = 45, minArea = 0.0
     if (Math.min(p[k + 2], p[k + 5], p[k + 8]) > bedZ + 1e-4) n++;
   }
   return n;
+}
+
+/** Parse a binary STL back into a Mesh. */
+export function parseStl(buf: ArrayBuffer): Mesh {
+  const view = new DataView(buf);
+  const count = view.getUint32(80, true);
+  if (buf.byteLength !== stlByteLength(count)) {
+    throw new Error(`STL size mismatch: ${buf.byteLength} bytes for ${count} triangles`);
+  }
+  const positions = new Float32Array(count * 9);
+  let o = 84;
+  for (let t = 0; t < count; t++) {
+    o += 12;
+    for (let j = 0; j < 9; j++) {
+      positions[t * 9 + j] = view.getFloat32(o, true);
+      o += 4;
+    }
+    o += 2;
+  }
+  return { positions, triangleCount: count };
+}
+
+/**
+ * Render a module grid to RGBA pixels.
+ * `dark` is row-major with `size` columns; `quiet` adds light border modules.
+ */
+export function rasterizeModules(
+  dark: Uint8Array,
+  size: number,
+  pxPerModule: number,
+  quiet = 4,
+): { data: Uint8ClampedArray; width: number; height: number } {
+  const total = size + 2 * quiet;
+  const width = total * pxPerModule;
+  const data = new Uint8ClampedArray(width * width * 4).fill(255);
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (!dark[r * size + c]) continue;
+      for (let y = 0; y < pxPerModule; y++) {
+        const py = (r + quiet) * pxPerModule + y;
+        for (let x = 0; x < pxPerModule; x++) {
+          const i = (py * width + (c + quiet) * pxPerModule + x) * 4;
+          data[i] = data[i + 1] = data[i + 2] = 0;
+        }
+      }
+    }
+  }
+  return { data, width, height: width };
+}
+
+/**
+ * Top view of an n × n module grid: ray-cast `mesh` from above slightly off each module's
+ * centre (avoiding the quad diagonal) and mark modules at or below `baseZ` dark. Row 0 = +Y.
+ * `onCell` sees every sampled top Z.
+ */
+export function topViewDark(
+  mesh: Mesh,
+  n: number,
+  moduleSize: number,
+  baseZ: number,
+  onCell?: (r: number, c: number, z: number) => void,
+): Uint8Array {
+  const dark = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const z = topZAt(mesh, (c + 0.37) * moduleSize, (n - r - 0.61) * moduleSize);
+      onCell?.(r, c, z);
+      dark[r * n + c] = z > baseZ + 1e-3 ? 0 : 1;
+    }
+  }
+  return dark;
 }

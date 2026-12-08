@@ -3,6 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Same policy as security-headers.conf, for hosts that cannot send headers (GitHub Pages).
+         frame-ancestors only works as a header, so it is left out here. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' blob:; base-uri 'self'; form-action 'none'"
+    />
     <meta name="description" content="Turn a QR code into a 3D-printable city skyline that scans from above." />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <title>CoD3s · QR Skylines</title>
