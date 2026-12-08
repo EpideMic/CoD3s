@@ -9,6 +9,7 @@
  */
 import type { Mesh } from './mesh';
 import { createZip } from './zip';
+import { escapeXml } from './util';
 
 export interface Part {
   name: string;
@@ -27,9 +28,6 @@ const RELS =
   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>' +
   '</Relationships>\n';
-
-const escapeXml = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Indexed <mesh> element; vertices are shared by exact (rounded) position. */
 function meshXml(mesh: Mesh): string {
@@ -56,7 +54,7 @@ function meshXml(mesh: Mesh): string {
   return `<mesh><vertices>\n${vertices.join('\n')}\n</vertices><triangles>\n${triangles.join('\n')}\n</triangles></mesh>`;
 }
 
-export function modelXml(parts: Part[], title: string): string {
+function modelXml(parts: Part[], title: string): string {
   // Ids: 2..n+1 = parts, n+2 = the assembled object (model_settings.config refers to them).
   const objects = parts.map(
     (part, i) => `<object id="${i + 2}" type="model" name="${escapeXml(part.name)}">${meshXml(part.mesh)}</object>`,
@@ -79,7 +77,7 @@ export function modelXml(parts: Part[], title: string): string {
  * Bambu Studio / OrcaSlicer per-part settings: part names and filament (1, 2, …) per part.
  * Read for 3MFs from other apps too; no printer or project settings are included.
  */
-export function modelSettingsXml(parts: Part[], title: string): string {
+function modelSettingsXml(parts: Part[], title: string): string {
   const whole = parts.length + 2;
   const partXml = parts.map(
     (part, i) =>
@@ -97,7 +95,7 @@ export function modelSettingsXml(parts: Part[], title: string): string {
 }
 
 /** A complete .3mf package (a ZIP) holding the parts as one object. */
-export function partsTo3mf(parts: Part[], title = 'CoD3s QR skyline'): Uint8Array<ArrayBuffer> {
+function partsTo3mf(parts: Part[], title = 'CoD3s QR skyline'): Uint8Array<ArrayBuffer> {
   const enc = new TextEncoder();
   return createZip([
     { name: '[Content_Types].xml', data: enc.encode(CONTENT_TYPES) },

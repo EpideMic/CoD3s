@@ -14,7 +14,7 @@ const RISE_MS = 600;
 const FIT_MARGIN = 0.9;
 
 /** Non-indexed geometry with per-triangle colours: above the base plate = white. */
-export function cityGeometry(mesh: Mesh, baseZ: number, white = WHITE, black = BLACK, normals = true): THREE.BufferGeometry {
+function cityGeometry(mesh: Mesh, baseZ: number, white = WHITE, black = BLACK, normals = true): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
   const colors = new Float32Array(mesh.positions.length);
@@ -47,7 +47,6 @@ export class Viewer {
   private scanMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private footprint = 100;
   private height = 20;
-  private frame = 0;
   /** Set when the scene changed; the loop only renders when needed (software WebGL is slow). */
   private dirty = true;
   /** Frames actually rendered (for diagnostics and tests). */
@@ -108,7 +107,7 @@ export class Viewer {
     this.resize();
     this.controls.addEventListener('change', () => this.requestRender());
     const loop = () => {
-      this.frame = requestAnimationFrame(loop);
+      requestAnimationFrame(loop);
       // update() returns true while the camera moves (including damping after a drag).
       if (this.rise && this.model) {
         const t = Math.min(1, (performance.now() - this.rise.start) / RISE_MS);
@@ -156,8 +155,9 @@ export class Viewer {
       this.scene.remove(this.model);
       this.model.geometry.dispose();
       for (const child of this.model.children) {
+        // Sprites share one geometry across three.js: only free their material and texture.
+        if (child instanceof THREE.Mesh) child.geometry.dispose();
         if (child instanceof THREE.Mesh || child instanceof THREE.Sprite) {
-          child.geometry.dispose();
           const mat = child.material as THREE.SpriteMaterial;
           mat.map?.dispose();
           mat.dispose();
@@ -332,7 +332,7 @@ export class Viewer {
    * The model seen from straight above in unlit black and white, as RGBA rows from the top:
    * what the scan check decodes.
    */
-  renderTop(
+  private renderTop(
     mesh: Mesh,
     baseZ: number,
     footprint: number,
@@ -383,10 +383,6 @@ export class Viewer {
     return { img, size };
   }
 
-  dispose() {
-    cancelAnimationFrame(this.frame);
-    this.renderer.dispose();
-  }
 }
 
 /** A small rounded tag with dark text on the accent colour, for tile labels. */
@@ -395,7 +391,7 @@ function labelTexture(text: string): THREE.CanvasTexture {
   c.width = 128;
   c.height = 64;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f5a524';
+  ctx.fillStyle = `#${ACCENT.toString(16).padStart(6, '0')}`;
   ctx.beginPath();
   ctx.roundRect(4, 4, 120, 56, 18);
   ctx.fill();

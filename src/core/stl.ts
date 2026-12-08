@@ -1,4 +1,4 @@
-/** Binary STL writer/reader. */
+/** Binary STL writer. */
 import type { Mesh } from './mesh';
 
 export function stlByteLength(triangleCount: number): number {
@@ -35,22 +35,3 @@ export function meshToStl(mesh: Mesh, header = 'CoD3s QR skyline'): ArrayBuffer 
   return buf;
 }
 
-/** Parse a binary STL back into a Mesh (used by tests). */
-export function parseStl(buf: ArrayBuffer): Mesh {
-  const view = new DataView(buf);
-  const count = view.getUint32(80, true);
-  if (buf.byteLength !== stlByteLength(count)) {
-    throw new Error(`STL size mismatch: ${buf.byteLength} bytes for ${count} triangles`);
-  }
-  const positions = new Float32Array(count * 9);
-  let o = 84;
-  for (let t = 0; t < count; t++) {
-    o += 12;
-    for (let j = 0; j < 9; j++) {
-      positions[t * 9 + j] = view.getFloat32(o, true);
-      o += 4;
-    }
-    o += 2;
-  }
-  return { positions, triangleCount: count };
-}

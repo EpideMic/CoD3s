@@ -3,6 +3,7 @@ import type { QrMatrix } from './qr';
 import type { CityParams } from './params';
 import { createRng, randInt, shuffle, type Rng } from './rng';
 import { findCityStyle, sampleProfile } from './cityStyles';
+import { round6 } from './util';
 
 export interface Block {
   r: number;
@@ -27,8 +28,6 @@ export interface CityGrid {
   blockId: Int32Array;
   blocks: Block[];
 }
-
-const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
 /** Quantise a height to the layer grid inside [minHeight, maxHeight]. */
 export function quantizeHeight(h: number, p: Pick<CityParams, 'minHeight' | 'maxHeight' | 'layerHeight'>): number {

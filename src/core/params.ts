@@ -1,5 +1,6 @@
 /** Model parameters: defaults, ranges and clamping (see SPEC §3.5). */
 import { GENERIC_STYLE, findCityStyle } from './cityStyles';
+import { parseWifi } from './wifi';
 
 export type QuietZoneStyle = 'city' | 'flat';
 export type ErrorCorrection = 'L' | 'M' | 'Q' | 'H';
@@ -43,6 +44,12 @@ export const DEFAULT_PARAMS: CityParams = {
 };
 
 export const DEFAULT_ERROR_CORRECTION: ErrorCorrection = 'Q';
+/** Error-correction levels from least to most robust, and their names in the UI. */
+export const ECL_ORDER: ErrorCorrection[] = ['L', 'M', 'Q', 'H'];
+export const ECL_NAME: Record<ErrorCorrection, string> = { L: 'Low', M: 'Medium', Q: 'High', H: 'Maximum' };
+
+/** Towers taller than this many square widths get a print/scan warning (SPEC F22). */
+export const MAX_SLENDER_RATIO = 4;
 
 type NumericKey = {
   [K in keyof CityParams]: CityParams[K] extends number ? K : never;
@@ -100,13 +107,41 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
 export function printWarnings(p: CityParams): string[] {
   const out: string[] = [];
   const ratio = p.maxHeight / p.moduleSize;
-  if (ratio > 4) {
+  if (ratio > MAX_SLENDER_RATIO) {
     out.push(`Max height is ${(Math.ceil(ratio * 10) / 10).toFixed(1)}× the square size. Towers this slender may hide streets when scanned at an angle and can be fragile to print.`);
   }
   if (p.moduleSize < 2) {
     out.push(`QR squares under 2 mm are close to the limit of a 0.4 mm nozzle: streets and towers may print poorly and scan with low contrast.`);
   }
   return out;
+}
+
+/** Where to swap from black to white filament: the first layer above the base. */
+export function colourChange(p: CityParams): { layer: number; z: string } {
+  return { layer: Math.round(p.baseThickness / p.layerHeight) + 1, z: (p.baseThickness + p.layerHeight).toFixed(2) };
+}
+
+/** QR versions up to this one are small and scan easily; above DENSE_VERSION we warn. */
+const EASY_VERSION = 4;
+const DENSE_VERSION = 7;
+
+/**
+ * Feedback on how big the code got and, once it gets dense, why and how to shorten it.
+ * Longer content means more, smaller squares, which scan less reliably and leave less room
+ * between towers.
+ */
+export function contentSizeHint(version: number, text: string): { level: 'ok' | 'info' | 'warn'; text: string } {
+  if (version <= EASY_VERSION) return { level: 'ok', text: 'Small and easy to scan.' };
+  const isUrl = /^https?:\/\//i.test(text);
+  const tracking = isUrl && /[?&](utm_|fbclid|gclid)/i.test(text) ? ' Tracking parameters (utm_…) add a lot of length.' : '';
+  const shorter = isUrl
+    ? 'A shorter link, for example a short redirect on your own domain, needs fewer, bigger squares and scans more reliably.'
+    : parseWifi(text)
+      ? 'A shorter network name or password makes the code smaller.'
+      : 'Shorter text needs fewer, bigger squares and scans more reliably.';
+  return version <= DENSE_VERSION
+    ? { level: 'info', text: `Getting dense.${tracking} ${shorter}` }
+    : { level: 'warn', text: `Dense code: small squares, and tall towers hide more streets.${tracking} ${shorter}` };
 }
 
 /** Describe values that normalisation moved onto the layer grid, or null. */

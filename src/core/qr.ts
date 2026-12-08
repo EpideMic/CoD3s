@@ -15,7 +15,6 @@ export interface QrMatrix {
 
 export interface DecodedQr {
   text: string;
-  bytes: Uint8Array;
   /** True if the code is upright and not mirrored (top-left finder in the top-left quadrant, etc.). */
   upright: boolean;
 }
@@ -47,33 +46,6 @@ export function decodeQr(data: Uint8ClampedArray, width: number, height: number,
   if (!res || !res.data) return null;
   const { topLeftFinderPattern: tl, topRightFinderPattern: tr, bottomLeftFinderPattern: bl } = res.location;
   const upright = tl.x < width / 2 && tl.y < height / 2 && tr.x > width / 2 && tr.y < height / 2 && bl.x < width / 2 && bl.y > height / 2;
-  return { text: res.data, bytes: Uint8Array.from(res.binaryData), upright };
+  return { text: res.data, upright };
 }
 
-/**
- * Render a module grid to RGBA pixels (used for tests and as reference image).
- * `dark` is row-major with `size` columns; `quiet` adds light border modules.
- */
-export function rasterizeModules(
-  dark: Uint8Array,
-  size: number,
-  pxPerModule: number,
-  quiet = 4,
-): { data: Uint8ClampedArray; width: number; height: number } {
-  const total = size + 2 * quiet;
-  const width = total * pxPerModule;
-  const data = new Uint8ClampedArray(width * width * 4).fill(255);
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      if (!dark[r * size + c]) continue;
-      for (let y = 0; y < pxPerModule; y++) {
-        const py = (r + quiet) * pxPerModule + y;
-        for (let x = 0; x < pxPerModule; x++) {
-          const i = (py * width + (c + quiet) * pxPerModule + x) * 4;
-          data[i] = data[i + 1] = data[i + 2] = 0;
-        }
-      }
-    }
-  }
-  return { data, width, height: width };
-}

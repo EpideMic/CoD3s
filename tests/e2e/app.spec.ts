@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
-import { parseStl } from '../../src/core/stl';
+import { parseStl } from '../unit/helpers';
 
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 
@@ -465,4 +465,156 @@ test('windows and doors are experimental: off by default, keep the QR scannable 
   await expect(page.locator('#exp-facades-disclaimer')).toBeHidden();
   const [plainDl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-city')]);
   expect(withFacades).toBeGreaterThan((await readFile((await plainDl.path())!)).length);
+});
+
+/** Put the model into the tuned phone-scan warning state that Fix it can resolve. */
+async function warnState(page: Page) {
+  await page.fill('#text', 'https://example.com'); // seed and positions below are tuned to this code
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+}
+
+/** Wait until a Fix it search is over (the Result area leaves its "fixing" state). */
+async function fixOver(page: Page) {
+  await expect(page.locator('#result')).not.toHaveAttribute('data-state', 'fixing');
+  await expect(page.locator('[data-cancel]')).toHaveCount(0);
+}
+
+test('Fix it stops without changing anything when the EC level changes mid-search', async ({ page }) => {
+  await warnState(page);
+  // Start and change the level in the same task: the search checks the input before its first try.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('[data-fix]')!.click();
+    const ecl = document.querySelector<HTMLSelectElement>('#ecl')!;
+    ecl.value = 'L';
+    ecl.dispatchEvent(new Event('change'));
+  });
+  await fixOver(page);
+  await expect(page.locator('#ecl')).toHaveValue('L');
+  await expect(page.locator('#stats')).toContainText('Low robustness');
+  await expect(page.locator('#seed')).toHaveValue('w9ajsn');
+  await expect(page.locator('#p-maxHeight')).toHaveValue('40');
+  await expect(page.locator('#message')).not.toContainText(/Fixed|Improved|cancelled/);
+});
+
+test('Fix it stops without changing anything when a Wi-Fi field changes mid-search', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  await page.fill('#wifi-ssid', 'Cafe');
+  await page.fill('#wifi-pass', 'espresso');
+  await page.fill('#seed', 'w9ajsn');
+  await page.locator('#p-maxHeight').fill('40');
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe” (WPA)');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('[data-fix]')!.click();
+    const ssid = document.querySelector<HTMLInputElement>('#wifi-ssid')!;
+    ssid.value = 'Cafe Two';
+    ssid.dispatchEvent(new Event('input'));
+  });
+  await fixOver(page);
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Cafe Two” (WPA)');
+  await expect(page.locator('#seed')).toHaveValue('w9ajsn');
+  await expect(page.locator('#p-maxHeight')).toHaveValue('40');
+  await expect(page.locator('#message')).not.toContainText(/Fixed|Improved|cancelled/);
+});
+
+test('Fix it updates the max height slider display, not only its value', async ({ page }) => {
+  await warnState(page);
+  await page.click('[data-fix]');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'ok', { timeout: 60_000 });
+  const slider = page.locator('#p-maxHeight');
+  const shown = `${+Number(await slider.inputValue()).toFixed(2)} mm`;
+  await expect(slider).toHaveAttribute('aria-valuetext', shown);
+  await expect(page.locator('.slider', { has: slider }).locator('output')).toHaveText(shown);
+});
+
+test('an empty width or bed size field marks the result stale, then flags the field', async ({ page }) => {
+  await page.fill('#width', '');
+  // Right away: downloads locked, but the field is not flagged while the user may still be typing.
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'stale');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  expect(await page.locator('#width').getAttribute('aria-invalid')).toBeNull();
+  // After the pause it is flagged and explained.
+  await expect(page.locator('#width')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#message')).toHaveText('Enter the model width (10–3000 mm).');
+  await expect(page.locator('#dl-note')).toContainText('Fix the highlighted input');
+  // Another rebuild (new layout) must not quietly build with the old width.
+  await page.click('#reroll');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  await expect(page.locator('#width')).toHaveAttribute('aria-invalid', 'true');
+
+  await page.fill('#width', '120');
+  await expect(page.locator('#width')).not.toHaveAttribute('aria-invalid', /.*/);
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await expect(page.locator('#stats-key')).toContainText('120.0 × 120.0 mm');
+
+  await page.fill('#max-print', '');
+  await expect(page.locator('#dl-city')).toBeDisabled();
+  await expect(page.locator('#max-print')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#message')).toHaveText('Enter the printer bed size (20–1000 mm).');
+  await page.fill('#max-print', '250');
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await expect(page.locator('#message')).toHaveText('');
+});
+
+test('the 3MF parts of the print hint follow the Experimental checkbox across rebuilds', async ({ page }) => {
+  const spans = page.locator('#print-hint [data-exp-3mf]');
+  const hiddenFlags = () => spans.evaluateAll((els) => els.map((e) => (e as HTMLElement).hidden));
+  await page.uncheck('#exp-3mf');
+  await page.click('#reroll'); // re-renders the print hint
+  await expect(spans).toHaveCount(1);
+  expect(await hiddenFlags()).toEqual([true]);
+  // Tiled: a second span appears in the tiles paragraph, also hidden.
+  await page.fill('#width', '400');
+  await page.fill('#max-print', '250');
+  await expect(page.locator('#dl-tiles')).toBeVisible();
+  await expect(spans).toHaveCount(2);
+  expect(await hiddenFlags()).toEqual([true, true]);
+  await page.check('#exp-3mf');
+  expect(await hiddenFlags()).toEqual([false, false]);
+  await page.click('#reroll');
+  await expect(spans).toHaveCount(2);
+  expect(await hiddenFlags()).toEqual([false, false]);
+});
+
+test('content with markup characters is shown as text in the scan card, never as HTML', async ({ page }) => {
+  const text = `<b>bold</b> & 'single' "double" <img src=x>`;
+  await page.fill('#text', text);
+  await expect(page.locator('#scan-text')).toHaveText(text);
+  await expect(page.locator('#scan-text b, #scan-text img')).toHaveCount(0);
+});
+
+test('no Content-Security-Policy violations on load, upload, phone test and downloads', async ({ page }) => {
+  const violations: string[] = [];
+  page.on('console', (m) => {
+    if (/Content Security Policy/i.test(m.text())) violations.push(m.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      const w = window as unknown as { cspViolations?: string[] };
+      (w.cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+  await page.reload();
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', /ok|warn/);
+  expect(await page.locator('meta[http-equiv="Content-Security-Policy"]').count()).toBe(1);
+  await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('details').forEach((d) => (d.open = true)));
+
+  await page.setInputFiles('#file', fixture('qr-url.png'));
+  await expect(page.locator('#scan-text')).toHaveText('https://claude.ai/skyline-test');
+  await page.setInputFiles('#file', fixture('qr-text.svg'));
+  await expect(page.locator('#scan-text')).toHaveText('Hello from an SVG');
+  await page.click('[data-phone-test]');
+  await expect(page.locator('#phone-test')).toBeVisible();
+  await page.keyboard.press('Escape');
+  for (const id of ['dl-city', 'dl-3mf']) {
+    await Promise.all([page.waitForEvent('download'), page.click(`#${id}`)]);
+  }
+  await page.fill('#width', '400');
+  await expect(page.locator('#dl-tiles')).toBeVisible();
+  await Promise.all([page.waitForEvent('download'), page.click('#dl-tiles')]);
+
+  expect(await page.evaluate(() => (window as unknown as { cspViolations?: string[] }).cspViolations ?? [])).toEqual([]);
+  expect(violations).toEqual([]);
 });
