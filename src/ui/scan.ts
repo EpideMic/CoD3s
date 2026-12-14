@@ -1,24 +1,49 @@
-/** The scan verdict card: top-down and simulated-phone checks for a model (SPEC F20). */
+/** Scan checks for a model (SPEC F20): the verdict, and the verdict card that shows it. */
 import type { Model } from '../core/pipeline';
+import type { ScanKind } from '../core/fixSearch';
+import type { DecodedQr } from '../core/qr';
 import { printWarnings } from '../core/params';
 import { parseWifi } from '../core/wifi';
 import { escapeXml as escapeHtml } from '../core/util';
 import type { Viewer } from './viewer';
 
-export interface ScanResult {
-  kind: 'ok' | 'warn' | 'fail' | 'pending';
-  html: string;
+export interface ScanVerdict {
+  kind: ScanKind;
+  /** What the top-down check decoded, or null. */
+  top: DecodedQr | null;
+  /** True if the top-down check read the content, upright. */
+  topOk: boolean;
+  /** True if the simulated phone read the content, upright. */
+  phoneOk: boolean;
 }
 
 /** Phone held this many footprints above the model for the perspective check. */
 export const PHONE_DISTANCE = 2;
 
 /** What screen readers hear for each verdict (the card itself is re-rendered on every change). */
-export const SCAN_ANNOUNCEMENT: Record<Exclude<ScanResult['kind'], 'pending'>, string> = {
+export const SCAN_ANNOUNCEMENT: Record<ScanKind, string> = {
   ok: 'Scan check: scans from above and for a phone held close.',
   warn: 'Scan check: scans only from straight above. A phone held close may struggle. Fix it is available.',
   fail: "Scan check: won't scan. Do not print this. Fix it is available.",
 };
+
+/** Run the top-down and simulated-phone checks. Null if they cannot run in this browser. */
+export function checkScan(viewer: Viewer, model: Model): ScanVerdict | null {
+  const { meshes, params, city, text } = model;
+  try {
+    const top = viewer.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size);
+    const phone = viewer.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size, {
+      height: meshes.height - params.baseThickness,
+      distanceFactor: PHONE_DISTANCE,
+    });
+    const topOk = top?.text === text && top.upright;
+    const phoneOk = phone?.text === text && phone.upright;
+    return { kind: topOk ? (phoneOk ? 'ok' : 'warn') : 'fail', top, topOk, phoneOk };
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
 
 const FIX_NOTE =
   '<p class="fix-note"><b>Fix it</b> tries new layouts first and lowers the towers only if that is not enough. ' +
@@ -37,60 +62,44 @@ function describe(text: string): string {
 }
 
 /**
- * Render the checks as one verdict card: a headline (Scans ✓ / Scans only from straight above ⚠ /
- * Won't scan ✗), the issues behind it, including print warnings, and the actions that can help.
+ * The verdict card: a headline (Scans ✓ / Scans only from straight above ⚠ / Won't scan ✗),
+ * the issues behind it, including print warnings, and the actions that can help.
  */
-export function evaluateScan(viewer: Viewer, model: Model): ScanResult {
-  const { meshes, params, city, text } = model;
-  try {
-    const top = viewer.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size);
-    const phone = viewer.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size, {
-      height: meshes.height - params.baseThickness,
-      distanceFactor: PHONE_DISTANCE,
-    });
-    const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
-    const topOk = top?.text === text && top.upright;
-    const phoneOk = phone?.text === text && phone.upright;
-    const issues: string[] = [];
-    let kind: ScanResult['kind'];
-    let head: string;
-    if (topOk) {
-      kind = phoneOk ? 'ok' : 'warn';
-      head = phoneOk ? 'Scans ✓' : 'Scans only from straight above ⚠';
-      if (!phoneOk) {
-        issues.push(
-          `<li data-issue="phone">A phone held about ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
-            `Scanning straight down from farther away should still work.</li>`,
-        );
-      }
-    } else {
-      kind = 'fail';
-      head = "Won't scan ✗ · don't print this";
-      issues.push(
-        top && top.text === text
-          ? '<li data-issue="top">From above the code reads mirrored or rotated.</li>'
-          : top
-            ? `<li data-issue="top">From above it decodes to “${describe(top.text)}” instead.</li>`
-            : `<li data-issue="top">From above the code can't be decoded.</li>`,
-      );
-    }
-    for (const w of printWarnings(params)) issues.push(`<li data-issue="print">${escapeHtml(w)}</li>`);
-    const content = topOk
-      ? `<div class="sub">Reads as <span id="scan-text">${describe(text)}</span>` +
-        (phoneOk ? `, also for a phone held about ${phoneCm} cm above.` : ' from straight above.') +
-        '</div>'
-      : '';
-    const fixable = kind !== 'ok';
-    return {
-      kind,
-      html:
-        `<div class="verdict">${head}</div>${content}` +
-        (issues.length ? `<ul class="issues">${issues.join('')}</ul>` : '') +
-        (fixable ? FIX_NOTE : '') +
-        `<div class="scan-actions">${fixable ? FIX_BUTTONS : ''}${topOk ? PHONE_TEST_BUTTON : ''}</div>`,
-    };
-  } catch (e) {
-    console.error(e);
-    return { kind: 'pending', html: 'Scan check failed to run in this browser.' };
+export function scanCard(v: ScanVerdict, model: Model): string {
+  const { meshes, params, text } = model;
+  const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
+  const issues: string[] = [];
+  let head: string;
+  if (v.kind === 'ok') {
+    head = 'Scans ✓';
+  } else if (v.kind === 'warn') {
+    head = 'Scans only from straight above ⚠';
+    issues.push(
+      `<li data-issue="phone">A phone held about ${phoneCm} cm above can't read it: tall towers hide streets in perspective. ` +
+        `Scanning straight down from farther away should still work.</li>`,
+    );
+  } else {
+    head = "Won't scan ✗ · don't print this";
+    const { top } = v;
+    issues.push(
+      top && top.text === text
+        ? '<li data-issue="top">From above the code reads mirrored or rotated.</li>'
+        : top
+          ? `<li data-issue="top">From above it decodes to “${describe(top.text)}” instead.</li>`
+          : `<li data-issue="top">From above the code can't be decoded.</li>`,
+    );
   }
+  for (const w of printWarnings(params)) issues.push(`<li data-issue="print">${escapeHtml(w)}</li>`);
+  const content = v.topOk
+    ? `<div class="sub">Reads as <span id="scan-text">${describe(text)}</span>` +
+      (v.phoneOk ? `, also for a phone held about ${phoneCm} cm above.` : ' from straight above.') +
+      '</div>'
+    : '';
+  const fixable = v.kind !== 'ok';
+  return (
+    `<div class="verdict">${head}</div>${content}` +
+    (issues.length ? `<ul class="issues">${issues.join('')}</ul>` : '') +
+    (fixable ? FIX_NOTE : '') +
+    `<div class="scan-actions">${fixable ? FIX_BUTTONS : ''}${v.topOk ? PHONE_TEST_BUTTON : ''}</div>`
+  );
 }

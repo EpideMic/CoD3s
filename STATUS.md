@@ -3,15 +3,16 @@
 What is verified, deviations from [SPEC.md](SPEC.md) and known issues.
 For what the app does and how to use it, see [README.md](README.md).
 
-## Verified (2026-12-04)
+## Verified (2026-12-14)
 
 - **Real print:** a printed model scans with a real phone.
-- **Unit tests (Vitest): 39/39.** Watertight, 2-manifold meshes (also on random content,
+- **Unit tests (Vitest): 76/76.** Watertight, 2-manifold meshes (also on random content,
   extreme parameters and every tile), volumes, ray-cast top view decoding back to the
   content, layer snapping, Wi-Fi escaping, mirror detection, width-based sizing, tile layout,
   the ZIP writer, the 3MF package, the city styles and the experimental windows and doors
-  (closed meshes, no overhang flatter than 45°, unchanged top view, same openings in tiles).
-- **Browser tests (Playwright): 30/30** in Chrome against the production build, including
+  (closed meshes, no overhang flatter than 45°, unchanged top view, same openings in tiles),
+  the Fix it search (with a stubbed scan check) and which field each input error names.
+- **Browser tests (Playwright): 37/37** in Chrome against the production build, including
   uploads, downloads, tiling, Fix it, the phone test and all three Experimental toggles.
 - **CI:** the GitHub workflow runs type-check, unit and browser tests on every push and pull
   request and deploys `main` to GitHub Pages; both work.

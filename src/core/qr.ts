@@ -2,6 +2,7 @@
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import type { ErrorCorrection } from './params';
+import { InputError } from './errors';
 
 export interface QrMatrix {
   /** Modules per side (without quiet zone). */
@@ -21,13 +22,13 @@ export interface DecodedQr {
 
 /** Encode text into a QR module matrix. Throws if the content does not fit. */
 export function encodeQr(text: string, errorCorrection: ErrorCorrection = 'Q'): QrMatrix {
-  if (!text) throw new Error('Nothing to encode: the content is empty.');
+  if (!text) throw new InputError('Nothing to encode: the content is empty.', 'content');
   let qr: ReturnType<typeof QRCode.create>;
   try {
     qr = QRCode.create(text, { errorCorrectionLevel: errorCorrection });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    throw new Error(`Cannot create QR code: ${msg}`);
+    throw new InputError(`Cannot create QR code: ${msg}`, 'content');
   }
   const size = qr.modules.size;
   const dark = new Uint8Array(size * size);

@@ -2,6 +2,7 @@
 import type { CityGrid } from './city';
 import { buildCityMeshes, type CityMeshes, type GridRect } from './mesh';
 import type { CityParams } from './params';
+import { InputError } from './errors';
 
 export interface TileLayout {
   /** Module indices where tiles start/end along one axis, from 0 to n (same for X and Y). */
@@ -19,7 +20,7 @@ export interface TileLayout {
  */
 export function tileLayout(n: number, moduleSize: number, maxPrint: number): TileLayout {
   const maxPer = Math.floor(maxPrint / moduleSize + 1e-9);
-  if (maxPer < 1) throw new Error(`One QR square (${moduleSize.toFixed(1)} mm) is larger than the printer bed size.`);
+  if (maxPer < 1) throw new InputError(`One QR square (${moduleSize.toFixed(1)} mm) is larger than the printer bed size.`, 'maxPrint');
   const perAxis = Math.ceil(n / maxPer);
   const cuts = Array.from({ length: perAxis + 1 }, (_, i) => Math.round((i * n) / perAxis));
   let widest = 0;
