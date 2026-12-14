@@ -1,6 +1,16 @@
 # CoD3s · QR Skylines · Specification
 
-Version 1.2 · 2026-12-04 (v1.1 adds the changes from the architecture, QA and user reviews, marked *v1.1*; v1.2 adds sizing by width, tiling and the scan fix, marked *v1.2*)
+Version 1.3 · 2026-12-14
+
+This document describes what CoD3s does and the reasoning behind it. Changes since v1.0 are
+marked with the version that introduced them:
+
+- *v1.1*: changes from the architecture, QA and user reviews.
+- *v1.2*: sizing by width, tiling and the Fix it search.
+- *v1.3*: the Experimental features (real-world city styles, multi-colour 3MF, windows and
+  doors) and the current module layout.
+
+For verified behaviour and known issues, see [STATUS.md](STATUS.md).
 
 ## 1. Goal
 
@@ -20,6 +30,7 @@ from directly above it is a scannable QR code.
 | UC5 | Get confirmation that the model is scannable from above before printing. |
 | UC6 | Download STL files for single-extruder (filament swap) or multi-material printing. |
 | UC7 | *v1.2* Set the final model width and the printer's max print size; split larger models into tiles. |
+| UC8 | *v1.3* Optionally base the skyline on a real city, add windows and doors, or download a ready-to-print multi-colour 3MF (Experimental). |
 
 ## 3. Functional requirements
 
@@ -59,6 +70,14 @@ from directly above it is a scannable QR code.
   `minHeight` (rounded up) and `maxHeight` (rounded down) are also snapped to the layer grid,
   so every roof and the colour change lie on a layer boundary and no building exceeds
   `maxHeight`. Snapped values are reported in the UI.
+- **F13a** *v1.3* **Real-world city styles** (Experimental, off by default): instead of the
+  random height model (F9, F10), building heights follow a real city's height map, stretched
+  over the whole model (QR plus border) with north at the top edge. Available: New York
+  (Manhattan), Chicago (Loop), London, Cologne and Paris. Heights map onto one logarithmic
+  scale shared by all cities (≤ 8 m → `minHeight`, ≥ 300 m → `maxHeight`), so cities keep
+  their character; landmark cells stay at full height, other blocks get slight jitter. Maps
+  are baked offline by `scripts/bake-cities.mjs` from GHSL GHS-BUILT-H R2023A and Wikidata
+  landmarks into `src/data/city-styles.json`.
 - **F14** Generation is deterministic for a given (content, parameters, seed). A "re-roll"
   button picks a new random seed.
 
@@ -73,12 +92,18 @@ from directly above it is a scannable QR code.
   at a corner, a 0.02 mm weld post in the lower neighbour's corner joins them, so no edge is
   shared by four faces. Only the walls and faces touching a post get extra vertices, so the
   triangle count rises by about half on a typical code, not by a full grid refinement.
+- **F16a** *v1.3* **Windows and doors** (Experimental, off by default): openings are recessed
+  0.3–0.6 mm *into* the walls of the taller cell, never out of it, so the top view (the QR)
+  is unchanged and nothing overhangs a street. Each opening has a flat sill and a sloped
+  lintel steeper than 45°, so it prints without supports; all Z values lie on the layer grid.
+  Doors are placed per wall by a position hash, so tiles match the whole model. Cells under
+  about 1.5 mm get no openings.
 - **F17** Downloads (three binary STLs and one 3MF):
   - `*-city.stl` — the complete model (single body).
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.
   - `*-buildings.stl` — white part: everything above `baseThickness`.
-  - `*-multi.3mf` — *experimental, on by default* (Experimental section checkbox, shown with a
-    disclaimer): base and buildings as one object, already on filaments 1 and 2 (see D2).
+  - `*-multi.3mf` — *v1.3: Experimental, on by default*: base and buildings as one object,
+    already on filaments 1 and 2 (see D2).
   Base and buildings share the same coordinate system, so they import aligned as a
   multi-part object.
 - **F17a** *v1.2* **Tiling:** if the width exceeds the **max print size**, the model is split
@@ -95,7 +120,8 @@ from directly above it is a scannable QR code.
   orbit controls, buttons for perspective and top view, auto-fit camera.
 - **F20** *Scan check*: after every generation the actual mesh is rendered off-screen in
   top-down orthographic projection with unlit colours and decoded with the same decoder as
-  F1. The UI shows "Scannable ✓" with the decoded text, or a failure warning.
+  F1. The UI shows one verdict: "Scans ✓", "Scans only from straight above ⚠" or
+  "Won't scan ✗", with the decoded text.
   *v1.1*: decoding is dark-on-light only and must find the code upright, so a mirrored,
   rotated or colour-inverted model fails. A second render with a perspective camera
   (2 × footprint above) simulates a phone and gives a "warn" state when only that fails.
@@ -103,7 +129,11 @@ from directly above it is a scannable QR code.
   4 new seeds at the current max height, then the max height × 0.85 per step down to the
   min height, at most 28 tries. It applies the first variant that passes both checks (from a
   failure, a top-view-only pass is accepted) and reports the new seed and height. Any user
-  change aborts the search.
+  change aborts the search. *v1.3*: **Keep my towers** tries up to 12 new seeds at the
+  current max height only. The search lives in `core/fixSearch.ts` with the scan check passed
+  in, so it is unit-tested without a browser.
+- **F20b** *v1.3* **Phone test:** a dialog shows the lit model exactly from above, fixed in
+  place, so the user can scan it off the screen with a real phone before printing.
 - **F21** Stats panel: QR version, module count, footprint and height in mm, triangle count,
   STL size, filament-change height.
 - **F22** Warning when `maxHeight / moduleSize > 4` (tall, narrow towers can occlude streets
@@ -129,6 +159,8 @@ from directly above it is a scannable QR code.
 | setbackChance | 0.35 | 0 – 1 |
 | errorCorrection | Q | L, M, Q, H |
 | seed | random | any string |
+| cityStyle *v1.3* | generic (random city) | generic, new-york, chicago, london, cologne, paris |
+| facades *v1.3* | off | on, off |
 
 Invalid numeric input is clamped into range.
 
@@ -147,18 +179,33 @@ src/
   core/            pure, framework-free, unit-tested
     rng.ts         seeded PRNG (mulberry32 + string hash)
     qr.ts          decode (jsQR) + encode (qrcode) → boolean module matrix
+    wifi.ts        Wi-Fi payload build/parse (escaping)
+    params.ts      defaults, ranges, clamping, layer snapping, warnings, size hints
     city.ts        matrix + params → height grid (blocks, downtown, setbacks)
-    mesh.ts        height grid → watertight triangle mesh (heightfield solid)
+    cityStyles.ts  real-world height maps (v1.3)
+    mesh.ts        height grid → watertight triangle mesh, weld posts, windows and doors
+    tiles.ts       tile layout + per-tile meshes (v1.2)
     stl.ts         triangle mesh → binary STL
     threemf.ts     base + buildings → two-part 3MF package
-    params.ts      defaults, ranges, clamping, layer snapping, warnings
-    wifi.ts        Wi-Fi payload build/parse (escaping)
-    tiles.ts       tile layout + per-tile meshes (v1.2)
     zip.ts         stored ZIP writer + CRC-32 (v1.2)
+    export.ts      model → download files (STLs, 3MF, tiles ZIP)
+    pipeline.ts    content + params → QR → city → meshes, incl. EC fallback
+    fixSearch.ts   Fix it search with a pluggable scan check
+    errors.ts      InputError: which input field a message is about
+    util.ts        small shared helpers (rounding, layer maths)
+  data/
+    city-styles.json  baked by scripts/bake-cities.mjs
   ui/
-    viewer.ts      three.js scene, camera, controls, mesh display, scan checks
+    state.ts       AppState, the single source of truth
+    render.ts      state → DOM (never reads state back from the page)
+    scan.ts        scan verdict + verdict card
+    viewer.ts      three.js scene, camera, controls, scan renders
+    sliders.ts     parameter sliders built from RANGES
+    phoneTest.ts   the "Test with your phone" dialog
     image.ts       File/Blob → ImageData at multiple scales
-  main.ts          wiring, controls, downloads
+    download.ts    hand bytes to the browser as a file
+    dom.ts         element lookup
+  main.ts          wiring: input handlers update the state, rebuild and render
 ```
 
 ### 5.1 Mesh algorithm (heightfield solid)
@@ -178,9 +225,13 @@ can colour per triangle exactly.
   bounding box; STL byte layout; **end-to-end scan test in Node**: ray-cast the generated
   mesh from above at every module centre, rebuild a bitmap, decode with jsQR and compare to
   the input content.
-- E2E (Playwright): load app, upload a QR PNG, wait for "Scannable", verify decoded text,
-  download all three STLs and validate their headers / triangle counts; text-input path;
-  error path for a non-QR image.
+  *v1.3*: also tile layout, ZIP and 3MF structure, city styles, windows and doors (closed
+  meshes, no overhang flatter than 45°, unchanged top view, identical openings in tiles), the
+  Fix it search with a stubbed scan check, and input error fields.
+- E2E (Playwright): load app, upload a QR PNG, wait for the "Scans ✓" verdict, verify
+  decoded text, download the STLs and validate their headers / triangle counts; text-input
+  path; error path for a non-QR image. *v1.3*: also Wi-Fi, tiling, Fix it, the phone test and
+  every Experimental toggle.
 
 ## 7. Design decisions
 - **D1** The uploaded image is *decoded and re-encoded* rather than its pixel grid sampled.
