@@ -80,10 +80,13 @@ npm run dev
 
 ```
 src/core/   pure, unit-tested logic: rng, params (incl. layer snapping), qr, wifi, city, cityStyles,
-            mesh (incl. weld posts), tiles, zip, stl, threemf, pipeline
-src/ui/     viewer.ts (three.js preview + scan checks), image.ts (upload decoding)
+            mesh (incl. weld posts), tiles, zip, stl, threemf, pipeline, fixSearch (Fix it),
+            errors (InputError: which field a message is about)
+src/ui/     state.ts (AppState, the single source of truth), render.ts (state → DOM),
+            scan.ts (scan verdict + card), viewer.ts (three.js preview + scan renders),
+            sliders.ts, phoneTest.ts, image.ts (upload decoding), download.ts
 src/data/   city-styles.json, baked by scripts/bake-cities.mjs (npm run bake:cities)
-src/main.ts UI wiring
+src/main.ts UI wiring: input handlers update the state, rebuild and render
 tests/      unit (Vitest) and e2e (Playwright) suites, fixtures
 ```
 
