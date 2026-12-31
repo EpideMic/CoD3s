@@ -64,6 +64,11 @@
             </div>
           </div>
           <p id="content-size" class="content-size"></p>
+          <div id="content-check" class="content-check" role="status" hidden>
+            <ul id="content-warnings"></ul>
+            <button id="add-scheme" class="secondary" type="button" hidden>Add https://</button>
+          </div>
+          <a id="open-link" class="open-link" target="_blank" rel="noopener noreferrer" hidden>Open this link to check it ↗</a>
           <details class="advanced">
             <summary>Advanced: robustness</summary>
             <label class="field">
@@ -150,6 +155,7 @@
             Windows and doors on the buildings
           </label>
           <p id="exp-facades-disclaimer" class="disclaimer" role="note" hidden>⚠ Experimental: not test-printed yet. Openings are cut into the walls with sloped tops, so no supports are needed; the view from above (the QR) does not change.</p>
+          <p id="exp-facades-small" class="disclaimer" role="status" hidden></p>
         </details>
 
         <footer class="panel-footer">
@@ -166,16 +172,17 @@
         </div>
         <div id="phone-test" class="phone-test" role="dialog" aria-modal="true" aria-labelledby="phone-test-title" hidden>
           <div class="phone-card">
-            <h3 id="phone-test-title">Scan this with your phone</h3>
+            <h3 id="phone-test-title">Scan this with <span class="not-on-phone">your</span><span class="on-phone">another</span> phone</h3>
             <canvas id="phone-canvas" aria-label="The city seen from straight above"></canvas>
-            <p>This is the city exactly from above, as the printed model will look. Open your phone's camera and point it at the
-              screen. If nothing happens, turn up the brightness or step back a little.</p>
+            <p>This is the city exactly from above, as the printed model will look.
+              <span class="not-on-phone">Open your phone's camera and point it at the screen.</span>
+              <span class="on-phone">Ask someone to point their phone's camera at your screen.</span> If nothing happens, turn up the brightness or step back a little.</p>
             <button id="phone-test-close" type="button">Done</button>
           </div>
         </div>
         <p class="gesture-hint">Two fingers to rotate and zoom</p>
         <div id="webgl-error" class="webgl-error" hidden>
-          WebGL is not available, so the 3D preview and scan check are disabled. STL export still works.
+          3D graphics (WebGL) are not available, so the 3D preview and scan check are disabled. STL export still works.
         </div>
       </main>
 

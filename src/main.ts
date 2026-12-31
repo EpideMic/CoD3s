@@ -5,7 +5,6 @@ import {
   DEFAULT_ERROR_CORRECTION,
   DEFAULT_PARAMS,
   RANGES,
-  contentSizeHint,
   normalizeParams,
   type CityParams,
   type ErrorCorrection,
@@ -29,6 +28,7 @@ import { closePhoneTest, initPhoneTest, isPhoneTestOpen, openPhoneTest } from '.
 import type { AppState, Mode, StaleReason } from './ui/state';
 import {
   markInvalid,
+  renderContentNotes,
   renderDownloads,
   renderExperimental,
   renderFixRunning,
@@ -69,6 +69,7 @@ const state: AppState = {
   wifiTouched: false,
   sizeErrors: new Map(),
   webgl: true,
+  graphicsLost: false,
   fix: { running: false, progress: '' },
   animateNext: true,
   autoFixPending: true,
@@ -91,7 +92,7 @@ try {
 
 // --- input changes ----------------------------------------------------------
 
-/** The running Fix it search and image upload; each new one (or any input change) aborts the old. */
+/** The running Fix it search (any input change aborts it) and image upload (new content aborts it). */
 let fixRun: AbortController | undefined;
 let imageRun: AbortController | undefined;
 
@@ -102,6 +103,11 @@ let imageRun: AbortController | undefined;
 function inputChanged() {
   fixRun?.abort('input');
   state.autoFixPending = true;
+}
+
+/** Call when the user enters content: a picture still being read must not replace it. */
+function contentEntered() {
+  imageRun?.abort();
 }
 
 function markStale(reason: StaleReason = 'updating') {
@@ -141,7 +147,7 @@ function currentContent(): string {
     });
   }
   if (!state.text.trim()) throw new InputError('Enter some content or upload a QR image.', 'content');
-  return state.text;
+  return state.text.trim(); // spaces and line breaks around it are never meant
 }
 
 /** The visible input(s) an error is about. Content errors in Wi-Fi mode are about the Wi-Fi fields. */
@@ -192,7 +198,7 @@ function regenerate(refit: boolean, okMessage = '') {
   // Show the level that was used, but keep the user's choice in state.ecl: if the content did not
   // fit at that level, shorter content gets it back.
   $<HTMLSelectElement>('ecl').value = model.qr.errorCorrection;
-  const { meshes, params, qr } = model;
+  const { meshes, params } = model;
   const notes = [...model.notes];
   if (Math.abs(meshes.footprint - state.width) > 0.05) {
     notes.push(
@@ -200,9 +206,7 @@ function regenerate(refit: boolean, okMessage = '') {
         `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
     );
   }
-  const sizeHint = contentSizeHint(qr.version, model.text);
-  $('content-size').textContent = sizeHint.text;
-  $('content-size').dataset.level = sizeHint.level;
+  renderContentNotes(state);
   renderDownloads(state);
   showMessage([okMessage, ...notes].filter(Boolean).join(' '), okMessage ? 'ok' : 'info');
 
@@ -244,7 +248,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 async function runFix(keepTowers: boolean, clicked: HTMLElement | null) {
   const start = state.model;
   const v = viewer;
-  if (state.fix.running || state.stale || !start || !v) return;
+  if (state.fix.running || state.stale || !start || !v || v.contextLost) return;
   const run = (fixRun = new AbortController());
   const startParams = state.params;
   const label = clicked?.closest('#scan') ? clicked : $('scan').querySelector<HTMLButtonElement>('[data-fix]');
@@ -391,17 +395,26 @@ const textEl = $<HTMLTextAreaElement>('text');
 textEl.value = state.text;
 textEl.addEventListener('input', () => {
   state.text = textEl.value;
+  contentEntered();
   edited(350);
+});
+$('add-scheme').addEventListener('click', () => {
+  state.text = textEl.value = `https://${state.text.trim()}`;
+  contentEntered();
+  changed();
+  textEl.focus();
 });
 for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
   r.addEventListener('change', () => {
     setMode(r.value as Mode);
+    contentEntered();
     changed();
   });
 }
 for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
   $(id).addEventListener(id === 'wifi-ssid' || id === 'wifi-pass' ? 'input' : 'change', () => {
     state.wifiTouched = true;
+    contentEntered();
     edited(350);
   });
 }
@@ -505,12 +518,19 @@ drop.addEventListener('keydown', (e) => {
     fileEl.click();
   }
 });
-drop.addEventListener('dragover', (e) => {
+// Files may be dropped anywhere: missing the box would make the browser open the image and leave
+// the app. Dragged text still drops into the text fields as usual.
+const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault();
   drop.classList.add('over');
 });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => {
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) drop.classList.remove('over'); // left the window
+});
+document.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault();
   drop.classList.remove('over');
   const f = e.dataTransfer?.files?.[0];
@@ -613,7 +633,26 @@ $('result-primary').addEventListener('click', () => {
   else if (action === 'tiles') downloadTiles();
   else if (action === 'city') download('city');
 });
+// See .app.typing in style.css.
+const panelEl = document.querySelector<HTMLElement>('.panel')!;
+const typingIn = (el: Element | null) => !!el && panelEl.contains(el) && el.matches('input, textarea');
+panelEl.addEventListener('focusin', () => {
+  if (typingIn(document.activeElement)) panelEl.parentElement!.classList.add('typing');
+});
+panelEl.addEventListener('focusout', () => {
+  window.setTimeout(() => {
+    if (!typingIn(document.activeElement)) panelEl.parentElement!.classList.remove('typing');
+  }, 300);
+});
+
 if (viewer) {
+  viewer.onContextChange = (lost) => {
+    state.graphicsLost = lost;
+    $('webgl-error').hidden = !lost;
+    if (lost) fixRun?.abort('cancel');
+    // Back again: anything checked (or not) in the meantime gets a real verdict.
+    else if (!state.stale && !state.fix.running) regenerate(false);
+  };
   viewer.onViewChange = (kind) => {
     $('view-perspective').setAttribute('aria-pressed', String(kind === 'perspective'));
     $('view-top').setAttribute('aria-pressed', String(kind === 'top'));

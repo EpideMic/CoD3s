@@ -45,6 +45,8 @@ export class Viewer {
   private model?: THREE.Mesh;
   private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0 });
   private scanMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  /** Fades out the ground; its distances follow the model size (setModel). */
+  private fog = new THREE.Fog(0x1f2733, 400, 1400);
   private footprint = 100;
   private height = 20;
   /** Set when the scene changed; the loop only renders when needed (software WebGL is slow). */
@@ -53,6 +55,8 @@ export class Viewer {
   renders = 0;
   /** Called whenever the camera jumps to a preset view. */
   onViewChange?: (kind: 'perspective' | 'top') => void;
+  /** Called when the browser takes the graphics context away (true) and gives it back (false). */
+  onContextChange?: (lost: boolean) => void;
   /** See setScrollFriendly(). */
   private scrollFriendly = false;
   /** Running rise-up animation of the model, if any. */
@@ -68,6 +72,12 @@ export class Viewer {
     this.renderer.domElement.setAttribute('role', 'img');
     this.renderer.domElement.setAttribute('aria-label', '3D preview of the city model');
     container.appendChild(this.renderer.domElement);
+    // After three.js' own listeners, which keep the context restorable and set it up again.
+    this.renderer.domElement.addEventListener('webglcontextlost', () => this.onContextChange?.(true));
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.requestRender();
+      this.onContextChange?.(false);
+    });
     // Runs before OrbitControls' own wheel handler on the canvas: when the page should
     // scroll, stop the event there so the browser scrolls instead of zooming the model.
     container.addEventListener(
@@ -79,7 +89,7 @@ export class Viewer {
     );
 
     this.scene.background = new THREE.Color(0x1f2733);
-    this.scene.fog = new THREE.Fog(0x1f2733, 400, 1400);
+    this.scene.fog = this.fog;
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 5000);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -122,6 +132,10 @@ export class Viewer {
       }
     };
     loop();
+  }
+
+  get contextLost(): boolean {
+    return this.renderer.getContext().isContextLost();
   }
 
   requestRender() {
@@ -184,6 +198,8 @@ export class Viewer {
     this.footprint = footprint;
     this.height = height;
     this.ground.scale.setScalar(footprint * 3);
+    this.fog.near = footprint * 4;
+    this.fog.far = footprint * 14;
     const s = footprint;
     this.sun.position.set(-s * 0.9, s * 1.3, s * 0.6);
     const cam = this.sun.shadow.camera;
@@ -293,7 +309,7 @@ export class Viewer {
    * Used by "Test with your phone"; the orbit view is left unchanged.
    */
   drawTopView(out: HTMLCanvasElement, distanceFactor: number, px = 1024): boolean {
-    if (!this.model) return false;
+    if (!this.model || this.contextLost) return false;
     const s = this.footprint;
     const dist = s * distanceFactor;
     // Wide enough that the tallest towers at the corners stay in the picture, plus a margin.

@@ -52,6 +52,14 @@ from directly above it is a scannable QR code.
   and file names never show the password.
 - **F4c** *v1.1* While input is invalid or a rebuild is pending, the scan badge is marked
   stale, and downloads and *Fix it* are disabled. Messages are cleared on the next successful build.
+- **F4d** *Content check*: content that scans but is probably a mistake gets a hint below the
+  field, and the verdict reads "Scans ✓ · check the content". It covers WPA passwords outside
+  8–63 characters, network names over 32 bytes, spaces around either, links that are mistyped,
+  incomplete or lack `https://` (with a button to add it), and invisible characters. Hints never
+  block a download. Links can be opened from the app to check them. Spaces and line breaks
+  around link / text content are removed.
+- **F4e** Image files can be dropped anywhere on the page. New content typed while an image is
+  still being read wins over the image.
 
 ### 3.2 City generation
 - **F5** The grid consists of the QR modules plus a quiet zone (default 4 modules, range 2–8).
@@ -100,7 +108,7 @@ from directly above it is a scannable QR code.
   is unchanged and nothing overhangs a street. Each opening has a flat sill and a sloped
   lintel steeper than 45°, so it prints without supports; all Z values lie on the layer grid.
   Doors are placed per wall by a position hash, so tiles match the whole model. Cells under
-  about 1.5 mm get no openings.
+  about 1.5 mm get no openings, and the app says so.
 - **F17** Downloads (three binary STLs and one 3MF):
   - `*-city.stl` — the complete model (single body).
   - `*-base.stl` — black part: plate from z = 0 to `baseThickness`.
@@ -136,7 +144,10 @@ from directly above it is a scannable QR code.
   current max height only. The search lives in `core/fixSearch.ts` with the scan check passed
   in, so it is unit-tested without a browser.
 - **F20b** *v1.3* **Phone test:** a dialog shows the lit model exactly from above, fixed in
-  place, so the user can scan it off the screen with a real phone before printing.
+  place, so the user can scan it off the screen with a real phone before printing. On a phone it
+  asks for a second phone.
+- **F20c** If the browser takes the graphics context away, the scan check is paused, not failed,
+  and runs again when the context returns.
 - **F21** Stats panel: QR version, module count, footprint and height in mm, triangle count,
   STL size, filament-change height.
 - **F22** Warning when `maxHeight / moduleSize > 4` (tall, narrow towers can occlude streets
@@ -184,6 +195,7 @@ src/
     rng.ts         seeded PRNG (mulberry32 + string hash)
     qr.ts          decode (jsQR) + encode (qrcode) → boolean module matrix
     wifi.ts        Wi-Fi payload build/parse (escaping)
+    contentCheck.ts  hints for content that is probably a mistake
     params.ts      defaults, ranges, clamping, layer snapping, warnings, size hints
     city.ts        matrix + params → height grid (blocks, downtown, setbacks)
     cityStyles.ts  real-world height maps (v1.3)

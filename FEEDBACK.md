@@ -1,8 +1,8 @@
 # CoD3s · QR Skylines · Product feedback
 
 Review of 28 December 2026, version at commit `5f73c07`. A prioritised list of fixes, changes
-and possible features. **B1–B4 were fixed on 30 December 2026**; nothing else is decided or
-implemented yet. Line numbers refer to the reviewed commit.
+and possible features. **All bugs (B1–B11) were fixed and C1 was added by 31 December
+2026**; nothing else is decided or implemented yet. Line numbers refer to the reviewed commit.
 
 ## How to read this
 
@@ -37,9 +37,9 @@ The weak spots are around that core:
 
 | When | What |
 |------|------|
-| **Done** | Bugs B1–B4 |
-| **Now** | C1 (content checks), C2 (usage rights), C3 (clear example and promise) |
-| **Next** | F1 (print package), F2 (remember settings, with printer presets), C4 (heights that fit the size), C5 (file names), remaining bugs |
+| **Done** | Bugs B1–B11, C1 (content checks) |
+| **Now** | C2 (usage rights), C3 (clear example and promise) |
+| **Next** | F1 (print package), F2 (remember settings, with printer presets), C4 (heights that fit the size), C5 (file names) |
 | **Later** | F3 (label), F4 (design link), F5 (save picture), then whatever real feedback asks for |
 
 F3 is the most requested feature, but also one of the larger ones. A test print with a
@@ -53,22 +53,22 @@ hand-made label would be a cheap way to try the idea first.
 | **B2** ✅ fixed | **Fix it can run on an outdated model.** It then changes the tower height for content that is no longer there, and may report "Fixed ✓" beside a yellow verdict. | Max height 30, clear the content, click *Fix it*: still enabled, and it lowers the height. | `renderStale` locks only the downloads; `runFix` has no check for an outdated model | High | S | Yes. The contradictory verdict was seen by QA only |
 | **B3** ✅ fixed | **Robustness stays lowered.** After a long text is shortened, the code keeps the weaker setting without saying so. | Paste about 1,900 characters (High drops to Medium), then enter a short link. | `src/main.ts:191` overwrites the chosen level with the one used | Medium | S | Yes |
 | **B4** ✅ fixed | **Comma decimals are misread.** `99,5` becomes 995 mm and 5 × 5 tiles. | Type `99,5` as model width. Not tested in a German-language browser. | Native number field drops the comma | Medium | S | Yes |
-| **B5** | **A slow upload overwrites newer typing.** | Upload a very large QR image and type at once. | `inputChanged()` (`src/main.ts:100`) does not abort the upload, although its comment block says it does | Medium | S | Yes |
-| **B6** | **Losing the graphics context shows "Won't scan ✗".** The model is fine; only the check failed. | Force a WebGL context loss, then edit the content. How often this happens on real devices is unknown. | No context-loss handling in `src/ui/viewer.ts` | Medium | S | Yes |
-| **B7** | **Large models look dark grey** in *City view*, so the showpiece size looks worst. | Choose *Display · 400*. | Fixed fog distance (`src/ui/viewer.ts:82`) | Medium | S | Yes |
-| **B8** | **On phones, the first tap after typing can be lost.** | At 390 × 844, type content, then tap *3 · Print*. Seen in phone emulation; confirm on a real phone. | The bottom bar hides while typing and returns under the finger (`src/style.css:332`) | Medium | S | Yes |
-| **B9** | **The phone test makes no sense on a phone.** It asks you to point your phone at the screen you are holding. | Open *Test with your phone* on a phone. | Text assumes a desktop. Suggest "ask someone to scan your screen" | Medium | S | Two reviewers |
-| **B10** | **Windows and doors silently do nothing on small squares.** | Default link at 60 mm: no change. At 62 mm they appear. | Known limit (STATUS.md), but the app doesn't mention it | Low | S | Yes |
-| **B11** | **Small layout faults:** a long link is cut off in the result box; "Scans ✓" breaks across lines at 320 px. | A 47-character link at 1440 px; any content at 320 px. | `src/style.css:193`; narrow bottom bar | Low | S | One reviewer each |
+| **B5** ✅ fixed | **A slow upload overwrites newer typing.** | Upload a very large QR image and type at once. | `inputChanged()` (`src/main.ts:100`) does not abort the upload, although its comment block says it does | Medium | S | Yes |
+| **B6** ✅ fixed | **Losing the graphics context shows "Won't scan ✗".** The model is fine; only the check failed. | Force a WebGL context loss, then edit the content. How often this happens on real devices is unknown. | No context-loss handling in `src/ui/viewer.ts` | Medium | S | Yes |
+| **B7** ✅ fixed | **Large models look dark grey** in *City view*, so the showpiece size looks worst. | Choose *Display · 400*. | Fixed fog distance (`src/ui/viewer.ts:82`) | Medium | S | Yes |
+| **B8** ✅ fixed | **On phones, the first tap after typing can be lost.** | At 390 × 844, type content, then tap *3 · Print*. Seen in phone emulation; confirm on a real phone. | The bottom bar hides while typing and returns under the finger (`src/style.css:332`) | Medium | S | Yes |
+| **B9** ✅ fixed | **The phone test makes no sense on a phone.** It asks you to point your phone at the screen you are holding. | Open *Test with your phone* on a phone. | Text assumes a desktop. Suggest "ask someone to scan your screen" | Medium | S | Two reviewers |
+| **B10** ✅ fixed | **Windows and doors silently do nothing on small squares.** | Default link at 60 mm: no change. At 62 mm they appear. | Known limit (STATUS.md), but the app doesn't mention it | Low | S | Yes |
+| **B11** ✅ fixed | **Small layout faults:** a long link is cut off in the result box; "Scans ✓" breaks across lines at 320 px. | A 47-character link at 1440 px; any content at 320 px. | `src/style.css:193`; narrow bottom bar | Low | S | One reviewer each |
 
-**Worth a look:** dropping an image beside the drop area is not handled, so the browser may open
-the image and leave the app. This follows from the code and was not tried with a real drag.
+**Also fixed:** an image dropped beside the drop area is now read, instead of the browser possibly
+opening it and leaving the app. Tested with a simulated drop, not a real drag.
 
 ## Changes to what exists
 
 | ID | Change | Why | Asked for by | Value | Effort |
 |----|--------|-----|--------------|-------|--------|
-| **C1** | **Check the content, not just the scan.** Warn, without blocking, about WPA passwords outside 8–63 characters, network names over 32 bytes, links without `https://` or with typos (`htps://`), and stray spaces. Add *Open this link to check*. | Today `abc` as a WPA password and `htps://…` both get a green verdict. The mistake shows only after printing. | Maker, Café, QA, PO | H | S |
+| **C1** ✅ done | **Check the content, not just the scan.** Warn, without blocking, about WPA passwords outside 8–63 characters, network names over 32 bytes, links without `https://` or with typos (`htps://`), and stray spaces. Add *Open this link to check*. | Today `abc` as a WPA password and `htps://…` both get a green verdict. The mistake shows only after printing. | Maker, Café, QA, PO | H | S |
 | **C2** | **Say who may use the app and the models.** Put the README's "the models are yours, to print, give away or sell" into the app, and state whether a business may use the hosted app. **This is the owner's decision.** | The app says only "Free for non-commercial use". A café making its own sign can't tell if it is allowed. | Café, Seller, Market | H | S |
 | **C3** | **Make the first view clearer.** Label the prefilled link as an example, and say "It scans. It's free. Nothing leaves your device." Add a link-preview image and tags. | A first-time user can download a city that links to CoD3s itself. The privacy promise is hardly visible. | PO, Café, Market | H | S |
 | **C4** | **Let heights suit the size.** Scale or suggest heights with the size presets, and offer to restore the height after *Fix it*. | At 400 mm the city is only 10.88 mm tall and looks flat. The other way round, 60 mm towers stay on a 100 mm coaster. A height lowered by *Fix it* also carries over to the next piece. | Maker, Seller | H | S–M |
@@ -136,11 +136,8 @@ the image and leave the app. This follows from the code and was not tried with a
 
 ## Tests to add
 
-Tests for B1–B4 were added with the fixes. Still missing:
+Tests for B1–B11 and C1 were added with the fixes. Still missing:
 
-- Stray spaces in the content (C1)
-- Upload while typing (B5)
-- Lost WebGL context, and no WebGL at all (B6)
-- Windows and doors below the size limit (B10)
+- The app without any WebGL from the start
 - Decoding the *downloaded* STL from above, end to end
 - The existing browser tests in Firefox and WebKit (known open issue)

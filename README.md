@@ -21,6 +21,8 @@ Everything runs in your browser. Nothing you enter or upload ever leaves your de
 
    A note below the content tells you how dense the code is and suggests shortening it once
    it gets crowded. Shorter content means fewer, larger squares, which print and scan better.
+   It also points out likely mistakes, such as a link without `https://` or a Wi-Fi password
+   that is too short.
 2. **Shape the city** with the sliders. 🎲 *New layout* gives you a fresh random city for the
    same QR code.
 3. **Set the size.** Enter the **model width** in mm, or pick a preset (coaster, sign,

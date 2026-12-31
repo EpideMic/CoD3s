@@ -31,6 +31,8 @@ export interface AppState {
   sizeErrors: Map<'width' | 'maxPrint', InputError>;
   /** False if the 3D preview (and with it the scan check) could not start. */
   webgl: boolean;
+  /** True while the browser has taken the graphics context away; it usually comes back. */
+  graphicsLost: boolean;
 
   /** The model shown, its tile layout and its scan verdict (null if the check could not run). */
   model?: Model;
