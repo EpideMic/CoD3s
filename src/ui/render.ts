@@ -2,7 +2,9 @@
  * State → DOM. These functions only read the app state and write to the page; they never read
  * state back from the page.
  */
-import { ECL_NAME, colourChange } from '../core/params';
+import { checkContent } from '../core/contentCheck';
+import { facadeLayout } from '../core/mesh';
+import { ECL_NAME, colourChange, contentSizeHint } from '../core/params';
 import { stlByteLength } from '../core/stl';
 import { $ } from './dom';
 import { SCAN_ANNOUNCEMENT, scanCard } from './scan';
@@ -43,6 +45,8 @@ export function renderStale(s: AppState) {
   el.dataset.state = 'stale';
   el.dataset.note = STALE_NOTE[s.stale];
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
+  // Fix it would work on the outdated model; the next renderScan brings the buttons back.
+  for (const btn of el.querySelectorAll<HTMLButtonElement>('[data-fix], [data-fix-layouts]')) btn.disabled = true;
   const note = $('dl-note');
   note.hidden = false;
   note.textContent = STALE_DOWNLOAD_NOTE[s.stale];
@@ -60,7 +64,13 @@ export function renderScan(s: AppState) {
   el.className = `scan ${kind}`;
   el.dataset.state = kind;
   const body =
-    v && s.model ? scanCard(v, s.model) : s.webgl ? 'Scan check failed to run in this browser.' : 'Scan check unavailable (no WebGL).';
+    v && s.model
+      ? scanCard(v, s.model)
+      : s.graphicsLost
+        ? 'Scan check paused: the browser stopped 3D graphics. It runs again as soon as they are back; if not, reload the page.'
+        : s.webgl
+          ? 'Scan check failed to run in this browser.'
+          : 'Scan check unavailable (no WebGL).';
   el.innerHTML = `<div class="scan-body">${body}</div>`;
   el.querySelector('.verdict')?.setAttribute('tabindex', '-1');
   const msg = v ? SCAN_ANNOUNCEMENT[v.kind] : (el.textContent ?? '');
@@ -146,6 +156,29 @@ export function renderDownloads(s: AppState) {
   $('dl-note').hidden = true;
 }
 
+/** Below the content: how dense the code is, and anything in the content that looks like a mistake. */
+export function renderContentNotes(s: AppState) {
+  if (!s.model) return;
+  const { text, qr } = s.model;
+  const size = contentSizeHint(qr.version, text);
+  $('content-size').textContent = size.text;
+  $('content-size').dataset.level = size.level;
+  const { warnings, withScheme, link } = checkContent(text);
+  $('content-warnings').replaceChildren(
+    ...warnings.map((w) => {
+      const li = document.createElement('li');
+      li.textContent = w;
+      return li;
+    }),
+  );
+  $('content-check').hidden = !warnings.length;
+  $('add-scheme').hidden = !withScheme || s.mode !== 'text';
+  const open = $<HTMLAnchorElement>('open-link');
+  open.hidden = !link;
+  if (link) open.href = link;
+  else open.removeAttribute('href');
+}
+
 /** The key print facts and the technical details. */
 export function renderStats(s: AppState) {
   if (!s.model || !s.tiles) return;
@@ -210,4 +243,11 @@ export function renderExperimental(s: AppState) {
   $('exp-3mf-disclaimer').hidden = !s.exp3mf;
   for (const el of document.querySelectorAll<HTMLElement>('[data-exp-3mf]')) el.hidden = !s.exp3mf;
   $('exp-facades-disclaimer').hidden = !s.params.facades;
+  const p = s.model?.params;
+  const tooSmall = !!p && s.params.facades && !facadeLayout(p.moduleSize, p.layerHeight);
+  $('exp-facades-small').hidden = !tooSmall;
+  if (tooSmall) {
+    $('exp-facades-small').textContent =
+      `None added: the QR squares are ${p.moduleSize.toFixed(2)} mm, too small for windows (about 1.5 mm is needed). Make the model wider or the content shorter.`;
+  }
 }

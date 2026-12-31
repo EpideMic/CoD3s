@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ceilToLayer, escapeXml, round6 } from '../../src/core/util';
+import { ceilToLayer, escapeXml, parseDecimal, round6 } from '../../src/core/util';
 
 describe('escapeXml', () => {
   it('escapes all five markup characters', () => {
@@ -23,6 +23,18 @@ describe('escapeXml', () => {
     const evil = `"><img src=x onerror=alert(1)>'<script>`;
     const out = escapeXml(evil);
     expect(out).not.toMatch(/[<>"']/);
+  });
+});
+
+describe('parseDecimal', () => {
+  it('accepts a decimal point or comma, also while still typing', () => {
+    for (const s of ['99.5', '99,5', ' 99,5 ', '99,50']) expect(parseDecimal(s), s).toBe(99.5);
+    for (const s of ['99', '99,', '99.']) expect(parseDecimal(s), s).toBe(99);
+    expect(parseDecimal(',5')).toBe(0.5);
+  });
+
+  it('rejects everything else instead of guessing', () => {
+    for (const s of ['', ' ', ',', '-5', '1e3', '1.000,5', '99,5,1', '9 9', '100 mm', 'abc']) expect(parseDecimal(s), s).toBeNaN();
   });
 });
 

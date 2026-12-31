@@ -191,6 +191,7 @@ button.secondary:hover { border-color: var(--accent); }
 
 .scan.warn { border-color: #6b5520; background: var(--warn-bg); }
 .scan .sub { margin-top: 4px; font-size: 12.5px; color: var(--muted); overflow-wrap: normal; }
+#scan-text { overflow-wrap: anywhere; }
 
 .tabs { display: flex; gap: 6px; margin-top: 10px; }
 .tabs label { flex: 1; text-align: center; padding: 6px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 12.5px; }
@@ -227,8 +228,11 @@ button.secondary:hover { border-color: var(--accent); }
 .howto summary:hover, .howto[open] summary { color: var(--text); }
 .tech .stats { margin: 6px 0 0; }
 
-.scan .verdict { font-weight: 700; font-size: 14px; }
+.scan .verdict { font-weight: 700; font-size: 14px; overflow-wrap: normal; }
 .scan.ok .verdict { color: var(--ok); }
+/* It scans, but the content looks mistyped: not a plain green light. */
+.scan.ok:has([data-issue='content']) { border-color: #6b5520; background: var(--warn-bg); }
+.scan.ok:has([data-issue='content']) .verdict { color: var(--accent); }
 .scan.fail .verdict { color: var(--err); }
 .scan .issues { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; overflow-wrap: normal; }
 .scan .issues li + li { margin-top: 3px; }
@@ -280,6 +284,17 @@ button.secondary:hover { border-color: var(--accent); }
 .content-size { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
 .content-size:empty { display: none; }
 .content-size[data-level='warn'] { color: var(--accent); }
+.content-check { margin-top: 6px; font-size: 12.5px; color: var(--accent); }
+.content-check ul { margin: 0; padding-left: 18px; }
+.content-check button { margin-top: 6px; padding: 4px 10px; font-size: 12.5px; }
+.open-link { display: inline-block; margin-top: 6px; font-size: 12.5px; color: var(--accent); }
+
+/* Wording that depends on whether this page is itself open on a phone. */
+.on-phone { display: none; }
+@media (max-width: 860px) and (pointer: coarse) {
+  .on-phone { display: inline; }
+  .not-on-phone { display: none; }
+}
 
 /* ---- Result area --------------------------------------------------------- */
 .result {
@@ -328,8 +343,14 @@ button.secondary:hover { border-color: var(--accent); }
   .result[data-expanded] #result-primary { display: none; }
   .result-compact button { padding: 7px 10px; }
   .result-compact button:disabled { opacity: 0.5; cursor: not-allowed; filter: none; }
-  /* While typing on a phone, let the bar scroll away instead of sitting on top of the keyboard. */
-  .app:has(.panel input:focus, .panel textarea:focus) .result { position: static; }
+  /* While typing on a phone, let the bar scroll away instead of sitting on top of the keyboard.
+     main.ts sets the class and removes it with a delay: if the bar came back at once, it would
+     swallow the very tap that ended the typing. */
+  .app.typing .result { position: static; }
+}
+@media (max-width: 350px) {
+  .result:not([data-expanded]) { grid-template-columns: minmax(0, 1fr); }
+  .result-compact #result-primary { flex: 1; }
 }
 
 /* Fields named in an error message. */

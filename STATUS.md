@@ -4,16 +4,16 @@ An honest snapshot of where CoD3s stands: what has been verified, how the app re
 [SPEC.md](SPEC.md), and what is still open. For what the app does and how to use it, see
 [README.md](README.md).
 
-## Verified (2026-12-14)
+## Verified (2026-12-31)
 
 - **Real print:** a printed model scans with a real phone.
-- **Unit tests (Vitest): 76/76.** Watertight, 2-manifold meshes (including random content,
+- **Unit tests (Vitest): 88/88.** Watertight, 2-manifold meshes (including random content,
   extreme parameters and every tile), volumes, a ray-cast top view that decodes back to the
   content, layer snapping, Wi-Fi escaping, mirror detection, width-based sizing, tile layout,
   the ZIP writer, the 3MF package, the city styles, windows and doors (closed meshes, no
   overhang flatter than 45°, unchanged top view, identical openings in tiles), the Fix it
   search (with a stubbed scan check) and which field each input error points to.
-- **Browser tests (Playwright): 37/37** in Chrome against the production build, covering
+- **Browser tests (Playwright): 54/54** in Chromium against the production build, covering
   uploads, downloads, tiling, Fix it, the phone test, accessibility checks and all three
   Experimental toggles.
 - **CI:** the GitHub workflow builds and runs the unit and browser tests on every push and
@@ -57,4 +57,5 @@ the specification.
    sloped tops (steeper than 45°), on whole layers. Whether they come out crisp with a
    0.4 mm nozzle, and how they look in a phone scan of a real print, is still unverified.
    They raise the default model from about 11,000 to 56,000 triangles. QR squares under
-   1.5 mm (dense codes at small widths) get no openings, as there is no room for them.
+   1.5 mm (dense codes at small widths) get no openings, as there is no room for them; the app
+   says so.

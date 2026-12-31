@@ -3,6 +3,7 @@ import type { Model } from '../core/pipeline';
 import type { ScanKind } from '../core/fixSearch';
 import type { DecodedQr } from '../core/qr';
 import { printWarnings } from '../core/params';
+import { checkContent } from '../core/contentCheck';
 import { parseWifi } from '../core/wifi';
 import { escapeXml as escapeHtml } from '../core/util';
 import type { Viewer } from './viewer';
@@ -30,6 +31,7 @@ export const SCAN_ANNOUNCEMENT: Record<ScanKind, string> = {
 /** Run the top-down and simulated-phone checks. Null if they cannot run in this browser. */
 export function checkScan(viewer: Viewer, model: Model): ScanVerdict | null {
   const { meshes, params, city, text } = model;
+  if (viewer.contextLost) return null; // the picture would be blank, which is not a failed scan
   try {
     const top = viewer.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size);
     const phone = viewer.scanCheck(meshes.combined, params.baseThickness, meshes.footprint, city.size, {
@@ -52,7 +54,7 @@ const FIX_BUTTONS =
   '<button type="button" class="fix" data-fix><span aria-hidden="true">🛠</span> Fix it</button>' +
   '<button type="button" class="secondary fix" data-fix-layouts>Keep my towers, new layouts only</button>';
 const PHONE_TEST_BUTTON =
-  '<button type="button" class="secondary fix" data-phone-test><span aria-hidden="true">📱</span> Test with your phone</button>';
+  '<button type="button" class="secondary fix" data-phone-test><span aria-hidden="true">📱</span> Test with <span class="not-on-phone">your</span><span class="on-phone">another</span> phone</button>';
 
 /** Readable description of decoded content; Wi-Fi payloads are summarised without the password. */
 function describe(text: string): string {
@@ -69,9 +71,10 @@ export function scanCard(v: ScanVerdict, model: Model): string {
   const { meshes, params, text } = model;
   const phoneCm = ((meshes.footprint * PHONE_DISTANCE) / 10).toFixed(0);
   const issues: string[] = [];
+  const doubtful = checkContent(text).warnings.length > 0;
   let head: string;
   if (v.kind === 'ok') {
-    head = 'Scans ✓';
+    head = doubtful ? 'Scans ✓ · check the content' : 'Scans ✓';
   } else if (v.kind === 'warn') {
     head = 'Scans only from straight above ⚠';
     issues.push(
@@ -89,6 +92,7 @@ export function scanCard(v: ScanVerdict, model: Model): string {
           : `<li data-issue="top">From above the code can't be decoded.</li>`,
     );
   }
+  if (doubtful) issues.push('<li data-issue="content">The content itself may have a mistake: see the note below your content.</li>');
   for (const w of printWarnings(params)) issues.push(`<li data-issue="print">${escapeHtml(w)}</li>`);
   const content = v.topOk
     ? `<div class="sub">Reads as <span id="scan-text">${describe(text)}</span>` +

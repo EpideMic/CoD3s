@@ -14,6 +14,7 @@ export interface AppState {
   mode: Mode;
   /** Content of the Link / text box (Wi-Fi details are read from their fields). */
   text: string;
+  /** Robustness the user chose; a model whose content doesn't fit uses a lower one (`model.qr`). */
   ecl: ErrorCorrection;
   /** Parameters as the user set them; buildModel normalises them. */
   params: CityParams;
@@ -30,6 +31,8 @@ export interface AppState {
   sizeErrors: Map<'width' | 'maxPrint', InputError>;
   /** False if the 3D preview (and with it the scan check) could not start. */
   webgl: boolean;
+  /** True while the browser has taken the graphics context away; it usually comes back. */
+  graphicsLost: boolean;
 
   /** The model shown, its tile layout and its scan verdict (null if the check could not run). */
   model?: Model;

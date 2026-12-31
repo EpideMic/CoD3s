@@ -618,3 +618,228 @@ test('no Content-Security-Policy violations on load, upload, phone test and down
   expect(await page.evaluate(() => (window as unknown as { cspViolations?: string[] }).cspViolations ?? [])).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+const wifiPng = (payload: string) => QRCode.toBuffer(payload, { width: 400, margin: 4 });
+
+test('an uploaded Wi-Fi code keeps its password when the security type is WPA3', async ({ page }) => {
+  await page.setInputFiles('#file', { name: 'wifi.png', mimeType: 'image/png', buffer: await wifiPng('WIFI:T:WPA3;S:Home;P:secret123;;') });
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Home” (WPA)');
+  await expect(page.locator('#wifi-sec')).toHaveValue('WPA');
+  await expect(page.locator('#wifi-pass')).toHaveValue('secret123');
+});
+
+test('a company Wi-Fi code is refused instead of losing its user name', async ({ page }) => {
+  const png = await wifiPng('WIFI:T:WPA2-EAP;S:Corp;E:PEAP;I:alex;P:secret123;;');
+  await page.setInputFiles('#file', { name: 'wifi.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#message')).toContainText('needs more than a password');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#text')).toHaveValue('https://epidemic.github.io/CoD3s/');
+  await expect(page.locator('#scan-text')).toHaveText('https://epidemic.github.io/CoD3s/');
+});
+
+test('Fix it is locked while the model is outdated', async ({ page }) => {
+  await warnState(page);
+  // Change the content and click in the same task, before the rebuild.
+  await page.evaluate(() => {
+    const text = document.querySelector<HTMLTextAreaElement>('#text')!;
+    text.value = '';
+    text.dispatchEvent(new Event('input'));
+    document.querySelector<HTMLButtonElement>('[data-fix]')!.click();
+  });
+  await expect(page.locator('#message')).toHaveText('Enter some content or upload a QR image.');
+  await expect(page.locator('[data-fix]')).toBeDisabled();
+  await expect(page.locator('[data-fix-layouts]')).toBeDisabled();
+  await expect(page.locator('#result')).toHaveAttribute('data-state', 'stale');
+  await expect(page.locator('#p-maxHeight')).toHaveValue('40');
+  await expect(page.locator('#seed')).toHaveValue('w9ajsn');
+  // Valid content brings it back.
+  await page.fill('#text', 'https://example.com');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await expect(page.locator('[data-fix]')).toBeEnabled();
+});
+
+test('the chosen robustness returns once the content fits again', async ({ page }) => {
+  await page.fill('#text', 'y'.repeat(2500));
+  await expect(page.locator('#message')).toContainText('Robustness lowered to Low');
+  await page.fill('#text', 'https://example.com');
+  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+  await expect(page.locator('#ecl')).toHaveValue('Q');
+  await expect(page.locator('#stats')).toContainText('High robustness');
+});
+
+test('the width accepts a decimal comma and steps with the arrow keys', async ({ page }) => {
+  const width = page.locator('#width');
+  await width.selectText();
+  await width.pressSequentially('99,5');
+  await expect(page.locator('#stats-key')).toContainText('99.5 × 99.5 mm');
+  await expect(width).toHaveValue('99,5');
+  await width.press('ArrowUp');
+  await expect(width).toHaveValue('100.5');
+  await expect(page.locator('#stats-key')).toContainText('100.5 × 100.5 mm');
+  await width.fill('wide');
+  await expect(page.locator('#message')).toHaveText('Model width must be between 10 and 3000 mm.');
+  await expect(width).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('typing while a picture is still being read keeps what was typed', async ({ page }) => {
+  const png = (await QRCode.toBuffer('https://uploaded.example', { width: 2000 })).toString('base64');
+  await page.evaluate((b64) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'q.png', { type: 'image/png' }));
+    const file = document.querySelector<HTMLInputElement>('#file')!;
+    file.files = dt.files;
+    file.dispatchEvent(new Event('change'));
+    const text = document.querySelector<HTMLTextAreaElement>('#text')!;
+    text.value = 'https://typed.example';
+    text.dispatchEvent(new Event('input'));
+  }, png);
+  await expect(page.locator('#scan-text')).toHaveText('https://typed.example');
+  await page.waitForTimeout(1500); // time for the upload to finish and (wrongly) win
+  await expect(page.locator('#text')).toHaveValue('https://typed.example');
+  await expect(page.locator('#scan-text')).toHaveText('https://typed.example');
+});
+
+test('an image dropped next to the drop area is still read', async ({ page }) => {
+  const png = (await QRCode.toBuffer('https://dropped.example', { width: 400 })).toString('base64');
+  const prevented = await page.evaluate((b64) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'q.png', { type: 'image/png' }));
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+    document.querySelector('#result')!.dispatchEvent(drop);
+    return drop.defaultPrevented;
+  }, png);
+  expect(prevented).toBe(true);
+  await expect(page.locator('#text')).toHaveValue('https://dropped.example');
+});
+
+test('losing the graphics context pauses the scan check instead of failing it', async ({ page }) => {
+  await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>('#viewport canvas')!.getContext('webgl2')!;
+    const ext = gl.getExtension('WEBGL_lose_context')!;
+    Object.assign(window, { ext });
+    ext.loseContext();
+  });
+  await expect(page.locator('#webgl-error')).toBeVisible();
+  await page.fill('#text', 'https://lost.example');
+  await expect(page.locator('#scan')).toContainText('Scan check paused');
+  await expect(page.locator('#scan')).not.toContainText("Won't scan");
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await page.evaluate(() => (window as unknown as { ext: { restoreContext(): void } }).ext.restoreContext());
+  await expect(page.locator('#scan-text')).toHaveText('https://lost.example');
+  await expect(page.locator('#webgl-error')).toBeHidden();
+});
+
+test('large models are as bright in the preview as small ones', async ({ page }) => {
+  // Brightest pixel near the middle of the preview: a lit white roof.
+  const brightest = async () => {
+    const png = (await page.locator('#viewport').screenshot()).toString('base64');
+    return page.evaluate(async (b64) => {
+      const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+      const c = new OffscreenCanvas(img.width, img.height);
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(img.width * 0.35, img.height * 0.35, img.width * 0.3, img.height * 0.3).data;
+      let max = 0;
+      for (let i = 0; i < d.length; i += 4) max = Math.max(max, Math.min(d[i], d[i + 1], d[i + 2]));
+      return max;
+    }, png);
+  };
+  await page.fill('#max-print', '1000'); // one piece: no bright tile labels in the picture
+  await expect(page.locator('#dl-city')).toBeEnabled();
+  await page.waitForTimeout(800); // rise animation
+  const small = await brightest();
+  await page.click('[data-width="400"]');
+  await expect(page.locator('#stats-key')).toContainText('400.0 × 400.0 mm');
+  await page.waitForTimeout(300);
+  const large = await brightest();
+  expect(small).toBeGreaterThan(150);
+  expect(Math.abs(large - small)).toBeLessThan(25);
+});
+
+test('windows and doors say so when the squares are too small for them', async ({ page }) => {
+  await page.fill('#width', '60');
+  await page.check('#exp-facades');
+  await expect(page.locator('#exp-facades-small')).toContainText('too small for windows');
+  await page.fill('#width', '99');
+  await expect(page.locator('#exp-facades-small')).toBeHidden();
+  await page.fill('#width', '60');
+  await expect(page.locator('#exp-facades-small')).toBeVisible();
+  await page.uncheck('#exp-facades');
+  await expect(page.locator('#exp-facades-small')).toBeHidden();
+});
+
+test('a link without https:// scans, but asks to check it and offers to add it', async ({ page }) => {
+  await expect(page.locator('#open-link')).toHaveAttribute('href', 'https://epidemic.github.io/CoD3s/');
+  await page.fill('#text', ' mysite.com\n');
+  await expect(page.locator('#scan-text')).toHaveText('mysite.com');
+  await expect(page.locator('#scan .verdict')).toHaveText('Scans ✓ · check the content');
+  await expect(page.locator('#content-check')).toContainText('add https:// in front');
+  await expect(page.locator('#open-link')).toBeHidden();
+  await expect(page.locator('#dl-city')).toBeEnabled(); // a hint, not a block
+  await page.click('#add-scheme');
+  await expect(page.locator('#text')).toHaveValue('https://mysite.com');
+  await expect(page.locator('#scan .verdict')).toHaveText('Scans ✓');
+  await expect(page.locator('#content-check')).toBeHidden();
+  await expect(page.locator('#open-link')).toHaveAttribute('href', 'https://mysite.com/');
+});
+
+test('a Wi-Fi password that is too short is pointed out', async ({ page }) => {
+  await page.getByText('Wi-Fi', { exact: true }).click();
+  await page.fill('#wifi-ssid', 'Cafe');
+  await page.fill('#wifi-pass', 'abc');
+  await expect(page.locator('#content-check')).toContainText('at least 8 characters');
+  await expect(page.locator('#scan .verdict')).toContainText('check the content');
+  await page.fill('#wifi-pass', 'espresso');
+  await expect(page.locator('#content-check')).toBeHidden();
+  await expect(page.locator('#scan .verdict')).toHaveText('Scans ✓');
+});
+
+test('a long link wraps inside the result', async ({ page }) => {
+  await page.fill('#text', 'https://northlightexample.com/springgala2027guestlist');
+  await expect(page.locator('#scan-text')).toContainText('northlight');
+  expect(await page.locator('#scan').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test.describe('touch phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('the tap that ends typing reaches what was tapped', async ({ page }) => {
+    await page.tap('#text');
+    await expect(page.locator('#result')).toHaveCSS('position', 'static');
+    // Put a heading where the bar sits when it is back, then tap it.
+    const y = await page.evaluate(() => {
+      const h = document.querySelector('#experimental-section > summary')!;
+      window.scrollBy(0, h.getBoundingClientRect().top - (innerHeight - 40));
+      return h.getBoundingClientRect().top + 8;
+    });
+    expect(y).toBeGreaterThan(780);
+    await page.touchscreen.tap(80, y);
+    await expect(page.locator('#experimental-section')).not.toHaveAttribute('open', /.*/);
+    await expect(page.locator('#result')).toHaveCSS('position', 'sticky');
+  });
+
+  test('the phone test asks for a second phone', async ({ page }) => {
+    await page.tap('#result-toggle');
+    await expect(page.locator('[data-phone-test]')).toHaveAccessibleName('Test with another phone');
+    await page.tap('[data-phone-test]');
+    await expect(page.locator('#phone-test')).toHaveAccessibleName('Scan this with another phone');
+    await expect(page.getByText('Ask someone to point')).toBeVisible();
+    await expect(page.getByText("Open your phone's camera")).toBeHidden();
+  });
+});
+
+test.describe('very narrow phone', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test('the verdict stays on one line', async ({ page }) => {
+    const box = await page.locator('#scan .verdict').boundingBox();
+    expect(box!.height).toBeLessThan(26);
+  });
+});
+
+test('the footer says who may use the app and that models are not for sale', async ({ page }) => {
+  const footer = page.locator('.panel-footer');
+  await expect(footer).toContainText('also for your own business');
+  await expect(footer).toContainText("don't sell the models or prints");
+  await expect(footer.getByRole('link', { name: 'License and terms' })).toHaveAttribute('href', /CoD3s#license$/);
+});

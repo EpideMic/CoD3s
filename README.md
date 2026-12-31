@@ -21,6 +21,8 @@ Everything runs in your browser. Nothing you enter or upload ever leaves your de
 
    A note below the content tells you how dense the code is and suggests shortening it once
    it gets crowded. Shorter content means fewer, larger squares, which print and scan better.
+   It also points out likely mistakes, such as a link without `https://` or a Wi-Fi password
+   that is too short.
 2. **Shape the city** with the sliders. 🎲 *New layout* gives you a fresh random city for the
    same QR code.
 3. **Set the size.** Enter the **model width** in mm, or pick a preset (coaster, sign,
@@ -137,12 +139,17 @@ any web server, including under a sub-path.
 
 ## License
 
-CoD3s is **free for non-commercial use** under the
-[PolyForm Noncommercial License 1.0.0](LICENSE). Personal, hobby, educational, research and
-charitable use are all welcome. Using the code in a commercial product or service is not
-permitted; if you would like to, please get in touch.
+**Using the app and your models.** Everyone may use CoD3s for free to make models for their own
+use or to give away. That includes businesses: a café, for example, may make and display its own
+Wi-Fi sign, and may pay a print service to print it. **Please don't sell the models**, neither as
+files nor as prints.
 
-**The models you make with CoD3s are yours**, to print, give away or sell.
+**Using the code.** The source code is licensed for non-commercial use under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). Using it in a commercial product or service is
+not permitted. The permission for businesses above is granted in addition to that license and
+covers only making models with the app.
+
+If you would like to do more than this, please get in touch.
 
 Third-party components keep their own licenses: three.js and qrcode (MIT), jsQR (Apache-2.0).
 City height data: GHSL GHS-BUILT-H R2023A (© European Union, CC BY 4.0); landmarks: Wikidata

@@ -22,8 +22,8 @@ export function buildWifi(w: WifiConfig): string {
   return `${s};`;
 }
 
-/** Parse a WIFI: payload, honouring backslash escapes. Returns null for other content. */
-export function parseWifi(text: string): WifiConfig | null {
+/** The fields of a WIFI: payload by upper-case key, honouring backslash escapes. Null for other content. */
+function wifiFields(text: string): Record<string, string> | null {
   if (!/^WIFI:/i.test(text)) return null;
   const fields: Record<string, string> = {};
   let key = '';
@@ -44,12 +44,38 @@ export function parseWifi(text: string): WifiConfig | null {
     } else if (inKey) key += ch;
     else val += ch;
   }
-  if (fields.S === undefined) return null;
-  const t = (fields.T || 'nopass').toUpperCase();
+  return fields.S === undefined ? null : fields;
+}
+
+/**
+ * Generators disagree on the security type ("WPA2", "WPA3", "WPA/WPA2", "SAE", none at all).
+ * Phones expect "WPA" for all of them, so anything with a password that is not WEP is WPA.
+ */
+function securityOf(type: string, password: string): WifiSecurity {
+  if (/^nopass$/i.test(type)) return 'nopass';
+  if (/^WEP$/i.test(type)) return 'WEP';
+  return password || /WPA|SAE|RSN/i.test(type) ? 'WPA' : 'nopass';
+}
+
+/** Parse a WIFI: payload. Returns null for other content. */
+export function parseWifi(text: string): WifiConfig | null {
+  const f = wifiFields(text);
+  if (!f) return null;
+  const password = f.P ?? '';
   return {
-    ssid: fields.S,
-    password: fields.P ?? '',
-    security: t === 'WPA' || t === 'WPA2' || t === 'SAE' ? 'WPA' : t === 'WEP' ? 'WEP' : 'nopass',
-    hidden: /^true$/i.test(fields.H ?? ''),
+    ssid: f.S,
+    password,
+    security: securityOf(f.T ?? '', password),
+    hidden: /^true$/i.test(f.H ?? ''),
   };
+}
+
+/**
+ * True if the payload needs more than a password to join: an enterprise network (user name, EAP
+ * method) or a WPA3 password identifier. `WifiConfig` cannot hold those, so rebuilding the code
+ * from it would produce one that does not connect.
+ */
+export function needsExtraWifiLogin(text: string): boolean {
+  const f = wifiFields(text);
+  return !!f && (/EAP/i.test(f.T ?? '') || ['E', 'A', 'I', 'PH2'].some((k) => !!f[k]));
 }

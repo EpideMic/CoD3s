@@ -5,7 +5,6 @@ import {
   DEFAULT_ERROR_CORRECTION,
   DEFAULT_PARAMS,
   RANGES,
-  contentSizeHint,
   normalizeParams,
   type CityParams,
   type ErrorCorrection,
@@ -14,9 +13,10 @@ import { tileLayout, type TileLayout } from './core/tiles';
 import { cityTo3mf } from './core/threemf';
 import { stlFor, tilesZip, type StlKind } from './core/export';
 import { randomSeed } from './core/rng';
-import { buildWifi, parseWifi, type WifiSecurity } from './core/wifi';
+import { buildWifi, needsExtraWifiLogin, parseWifi, type WifiSecurity } from './core/wifi';
 import { CITY_DATA_ATTRIBUTION, CITY_STYLES, findCityStyle } from './core/cityStyles';
 import { InputError } from './core/errors';
+import { parseDecimal } from './core/util';
 import { searchFix } from './core/fixSearch';
 import { Viewer } from './ui/viewer';
 import { decodeQrFromBlob } from './ui/image';
@@ -28,6 +28,7 @@ import { closePhoneTest, initPhoneTest, isPhoneTestOpen, openPhoneTest } from '.
 import type { AppState, Mode, StaleReason } from './ui/state';
 import {
   markInvalid,
+  renderContentNotes,
   renderDownloads,
   renderExperimental,
   renderFixRunning,
@@ -68,6 +69,7 @@ const state: AppState = {
   wifiTouched: false,
   sizeErrors: new Map(),
   webgl: true,
+  graphicsLost: false,
   fix: { running: false, progress: '' },
   animateNext: true,
   autoFixPending: true,
@@ -90,7 +92,7 @@ try {
 
 // --- input changes ----------------------------------------------------------
 
-/** The running Fix it search and image upload; each new one (or any input change) aborts the old. */
+/** The running Fix it search (any input change aborts it) and image upload (new content aborts it). */
 let fixRun: AbortController | undefined;
 let imageRun: AbortController | undefined;
 
@@ -101,6 +103,11 @@ let imageRun: AbortController | undefined;
 function inputChanged() {
   fixRun?.abort('input');
   state.autoFixPending = true;
+}
+
+/** Call when the user enters content: a picture still being read must not replace it. */
+function contentEntered() {
+  imageRun?.abort();
 }
 
 function markStale(reason: StaleReason = 'updating') {
@@ -140,7 +147,7 @@ function currentContent(): string {
     });
   }
   if (!state.text.trim()) throw new InputError('Enter some content or upload a QR image.', 'content');
-  return state.text;
+  return state.text.trim(); // spaces and line breaks around it are never meant
 }
 
 /** The visible input(s) an error is about. Content errors in Wi-Fi mode are about the Wi-Fi fields. */
@@ -166,6 +173,7 @@ function showInputError(e: unknown) {
 }
 
 function regenerate(refit: boolean, okMessage = '') {
+  window.clearTimeout(timer); // this rebuild covers a scheduled one, which could otherwise cut into Fix it
   const [sizeError] = state.sizeErrors.values();
   if (sizeError) return showInputError(sizeError);
   let model: Model;
@@ -187,10 +195,10 @@ function regenerate(refit: boolean, okMessage = '') {
   state.model = model;
   state.tiles = tiles;
   state.stale = undefined;
-  // The content did not fit at the chosen robustness: show the level that was used.
-  state.ecl = model.qr.errorCorrection;
-  $<HTMLSelectElement>('ecl').value = state.ecl;
-  const { meshes, params, qr } = model;
+  // Show the level that was used, but keep the user's choice in state.ecl: if the content did not
+  // fit at that level, shorter content gets it back.
+  $<HTMLSelectElement>('ecl').value = model.qr.errorCorrection;
+  const { meshes, params } = model;
   const notes = [...model.notes];
   if (Math.abs(meshes.footprint - state.width) > 0.05) {
     notes.push(
@@ -198,9 +206,7 @@ function regenerate(refit: boolean, okMessage = '') {
         `(${RANGES.moduleSize.min}–${RANGES.moduleSize.max} mm per square).`,
     );
   }
-  const sizeHint = contentSizeHint(qr.version, model.text);
-  $('content-size').textContent = sizeHint.text;
-  $('content-size').dataset.level = sizeHint.level;
+  renderContentNotes(state);
   renderDownloads(state);
   showMessage([okMessage, ...notes].filter(Boolean).join(' '), okMessage ? 'ok' : 'info');
 
@@ -242,7 +248,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 async function runFix(keepTowers: boolean, clicked: HTMLElement | null) {
   const start = state.model;
   const v = viewer;
-  if (state.fix.running || !start || !v) return;
+  if (state.fix.running || state.stale || !start || !v || v.contextLost) return;
   const run = (fixRun = new AbortController());
   const startParams = state.params;
   const label = clicked?.closest('#scan') ? clicked : $('scan').querySelector<HTMLButtonElement>('[data-fix]');
@@ -255,7 +261,7 @@ async function runFix(keepTowers: boolean, clicked: HTMLElement | null) {
       params: startParams,
       width: state.width,
       keepTowers,
-      acceptWarn: !state.stale && state.verdict?.kind === 'fail',
+      acceptWarn: state.verdict?.kind === 'fail',
       evaluate: (m) => checkScan(v, m)?.kind ?? 'fail',
       signal: run.signal,
       pause: nextFrame,
@@ -339,6 +345,9 @@ async function handleImage(blob: Blob) {
   try {
     const res = await decodeQrFromBlob(blob);
     if (run.signal.aborted) return; // superseded by a newer upload
+    if (needsExtraWifiLogin(res.text)) {
+      throw new Error("This Wi-Fi code needs more than a password (for example a user name), which CoD3s can't rebuild yet. Nothing was changed.");
+    }
     const wifi = parseWifi(res.text);
     if (wifi) {
       $<HTMLInputElement>('wifi-ssid').value = wifi.ssid;
@@ -386,17 +395,26 @@ const textEl = $<HTMLTextAreaElement>('text');
 textEl.value = state.text;
 textEl.addEventListener('input', () => {
   state.text = textEl.value;
+  contentEntered();
   edited(350);
+});
+$('add-scheme').addEventListener('click', () => {
+  state.text = textEl.value = `https://${state.text.trim()}`;
+  contentEntered();
+  changed();
+  textEl.focus();
 });
 for (const r of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
   r.addEventListener('change', () => {
     setMode(r.value as Mode);
+    contentEntered();
     changed();
   });
 }
 for (const id of ['wifi-ssid', 'wifi-pass', 'wifi-sec', 'wifi-hidden']) {
   $(id).addEventListener(id === 'wifi-ssid' || id === 'wifi-pass' ? 'input' : 'change', () => {
     state.wifiTouched = true;
+    contentEntered();
     edited(350);
   });
 }
@@ -500,12 +518,19 @@ drop.addEventListener('keydown', (e) => {
     fileEl.click();
   }
 });
-drop.addEventListener('dragover', (e) => {
+// Files may be dropped anywhere: missing the box would make the browser open the image and leave
+// the app. Dragged text still drops into the text fields as usual.
+const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault();
   drop.classList.add('over');
 });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => {
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) drop.classList.remove('over'); // left the window
+});
+document.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
   e.preventDefault();
   drop.classList.remove('over');
   const f = e.dataTransfer?.files?.[0];
@@ -520,17 +545,16 @@ document.addEventListener('paste', (e) => {
   }
 });
 
-for (const [id, key, label] of [
-  ['width', 'width', 'Model width'],
-  ['max-print', 'maxPrint', 'Printer bed size'],
+// Text fields, not type="number": those silently drop a decimal comma in many browsers (99,5 → 995).
+for (const [id, key, label, min, max] of [
+  ['width', 'width', 'Model width', 10, 3000],
+  ['max-print', 'maxPrint', 'Printer bed size', 20, 1000],
 ] as const) {
   const el = $<HTMLInputElement>(id);
   el.value = String(state[key]);
   el.addEventListener('input', () => {
-    const v = Number(el.value);
-    const min = Number(el.min);
-    const max = Number(el.max);
-    if (!el.value) {
+    const v = parseDecimal(el.value);
+    if (!el.value.trim()) {
       // Probably still typing: flag it only after a pause, but never keep building with the old value.
       state.sizeErrors.set(key, new InputError(`Enter the ${label.toLowerCase()} (${min}–${max} mm).`, key));
       edited(1500);
@@ -546,6 +570,15 @@ for (const [id, key, label] of [
     state[key] = v;
     syncPresets();
     edited(300);
+  });
+  // Up / Down step by 1 mm, as in a number field.
+  el.addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+    const v = parseDecimal(el.value);
+    if (!step || Number.isNaN(v)) return;
+    e.preventDefault();
+    el.value = String(+Math.min(max, Math.max(min, v + step)).toFixed(2));
+    el.dispatchEvent(new Event('input'));
   });
 }
 const presets = [...document.querySelectorAll<HTMLButtonElement>('[data-width]')];
@@ -600,7 +633,26 @@ $('result-primary').addEventListener('click', () => {
   else if (action === 'tiles') downloadTiles();
   else if (action === 'city') download('city');
 });
+// See .app.typing in style.css.
+const panelEl = document.querySelector<HTMLElement>('.panel')!;
+const typingIn = (el: Element | null) => !!el && panelEl.contains(el) && el.matches('input, textarea');
+panelEl.addEventListener('focusin', () => {
+  if (typingIn(document.activeElement)) panelEl.parentElement!.classList.add('typing');
+});
+panelEl.addEventListener('focusout', () => {
+  window.setTimeout(() => {
+    if (!typingIn(document.activeElement)) panelEl.parentElement!.classList.remove('typing');
+  }, 300);
+});
+
 if (viewer) {
+  viewer.onContextChange = (lost) => {
+    state.graphicsLost = lost;
+    $('webgl-error').hidden = !lost;
+    if (lost) fixRun?.abort('cancel');
+    // Back again: anything checked (or not) in the meantime gets a real verdict.
+    else if (!state.stale && !state.fix.running) regenerate(false);
+  };
   viewer.onViewChange = (kind) => {
     $('view-perspective').setAttribute('aria-pressed', String(kind === 'perspective'));
     $('view-top').setAttribute('aria-pressed', String(kind === 'top'));

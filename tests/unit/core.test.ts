@@ -5,7 +5,7 @@ import { generateCity, quantizeHeight } from '../../src/core/city';
 import { buildHeightfieldMesh, buildCityMeshes, facadeLayout } from '../../src/core/mesh';
 import { meshToStl, stlByteLength } from '../../src/core/stl';
 import { DEFAULT_PARAMS, normalizeParams, printWarnings, snapNote } from '../../src/core/params';
-import { buildWifi, parseWifi } from '../../src/core/wifi';
+import { buildWifi, needsExtraWifiLogin, parseWifi } from '../../src/core/wifi';
 import { buildModel, fileStem } from '../../src/core/pipeline';
 import { buildTiles, tileLayout, tileName } from '../../src/core/tiles';
 import { createZip, crc32 } from '../../src/core/zip';
@@ -389,6 +389,26 @@ describe('wifi', () => {
     expect(() => buildWifi({ ssid: '', password: 'x', security: 'WPA', hidden: false })).toThrow(/SSID/);
     expect(() => buildWifi({ ssid: 'a', password: '', security: 'WPA', hidden: false })).toThrow(/password/);
     expect(parseWifi('https://example.com')).toBeNull();
+  });
+
+  it('keeps the password whatever the security type is called', () => {
+    for (const t of ['T:WPA;', 'T:WPA2;', 'T:wpa3;', 'T:SAE;', 'T:WPA/WPA2;', 'T:WPA2/WPA3;', 'T:something;', 'T:;', '']) {
+      const w = parseWifi(`WIFI:${t}S:Home;P:secret123;;`)!;
+      expect(w, t).toEqual({ ssid: 'Home', password: 'secret123', security: 'WPA', hidden: false });
+      expect(buildWifi(w), t).toBe('WIFI:T:WPA;S:Home;P:secret123;;');
+    }
+    expect(parseWifi('WIFI:T:WEP;S:Old;P:12345;;')!.security).toBe('WEP');
+    expect(parseWifi('WIFI:T:nopass;S:Open;;')!.security).toBe('nopass');
+    expect(parseWifi('WIFI:S:Open;;')!.security).toBe('nopass');
+    // Protected but without a password: stays WPA, so the form asks for it.
+    expect(parseWifi('WIFI:T:WPA3;S:Home;;')!.security).toBe('WPA');
+  });
+
+  it('recognises codes that need more than a password', () => {
+    expect(needsExtraWifiLogin('WIFI:T:WPA2-EAP;S:Corp;P:pw;;')).toBe(true);
+    expect(needsExtraWifiLogin('WIFI:T:WPA;S:Corp;E:PEAP;I:alex;PH2:MSCHAPV2;P:pw;;')).toBe(true);
+    expect(needsExtraWifiLogin('WIFI:T:WPA3;S:Home;P:secret123;H:true;;')).toBe(false);
+    expect(needsExtraWifiLogin('https://example.com')).toBe(false);
   });
 });
 
