@@ -14,6 +14,7 @@ export interface AppState {
   mode: Mode;
   /** Content of the Link / text box (Wi-Fi details are read from their fields). */
   text: string;
+  /** Robustness the user chose; a model whose content doesn't fit uses a lower one (`model.qr`). */
   ecl: ErrorCorrection;
   /** Parameters as the user set them; buildModel normalises them. */
   params: CityParams;

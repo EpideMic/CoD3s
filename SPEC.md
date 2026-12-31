@@ -44,11 +44,14 @@ from directly above it is a scannable QR code.
 - **F4** Text input generates the QR directly. Empty input is rejected with a message.
   Content too large for a QR code is reported as an error.
 - **F4a** *v1.1* If the content does not fit the selected EC level, the app falls back to
-  the highest lower level that fits and says so.
+  the highest lower level that fits and says so. The chosen level returns as soon as the
+  content fits it again.
 - **F4b** *v1.1* Wi-Fi mode builds an escaped `WIFI:T:…;S:…;P:…;H:…;;` payload. Uploaded
-  Wi-Fi codes fill the form. The UI and file names never show the password.
+  Wi-Fi codes fill the form; every WPA variant (WPA2, WPA3, SAE, …) becomes `WPA`, and codes
+  that need more than a password (e.g. enterprise networks) are refused with a message. The UI
+  and file names never show the password.
 - **F4c** *v1.1* While input is invalid or a rebuild is pending, the scan badge is marked
-  stale and downloads are disabled. Messages are cleared on the next successful build.
+  stale, and downloads and *Fix it* are disabled. Messages are cleared on the next successful build.
 
 ### 3.2 City generation
 - **F5** The grid consists of the QR modules plus a quiet zone (default 4 modules, range 2–8).
@@ -162,7 +165,8 @@ from directly above it is a scannable QR code.
 | cityStyle *v1.3* | generic (random city) | generic, new-york, chicago, london, cologne, paris |
 | facades *v1.3* | off | on, off |
 
-Invalid numeric input is clamped into range.
+Slider values are clamped into range. Model width and max print size accept a decimal point or
+comma; values out of range are flagged, not clamped.
 
 ## 4. Non-functional requirements
 - **N1** Fully client-side static web app; no backend, no data leaves the browser.

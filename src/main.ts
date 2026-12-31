@@ -14,9 +14,10 @@ import { tileLayout, type TileLayout } from './core/tiles';
 import { cityTo3mf } from './core/threemf';
 import { stlFor, tilesZip, type StlKind } from './core/export';
 import { randomSeed } from './core/rng';
-import { buildWifi, parseWifi, type WifiSecurity } from './core/wifi';
+import { buildWifi, needsExtraWifiLogin, parseWifi, type WifiSecurity } from './core/wifi';
 import { CITY_DATA_ATTRIBUTION, CITY_STYLES, findCityStyle } from './core/cityStyles';
 import { InputError } from './core/errors';
+import { parseDecimal } from './core/util';
 import { searchFix } from './core/fixSearch';
 import { Viewer } from './ui/viewer';
 import { decodeQrFromBlob } from './ui/image';
@@ -166,6 +167,7 @@ function showInputError(e: unknown) {
 }
 
 function regenerate(refit: boolean, okMessage = '') {
+  window.clearTimeout(timer); // this rebuild covers a scheduled one, which could otherwise cut into Fix it
   const [sizeError] = state.sizeErrors.values();
   if (sizeError) return showInputError(sizeError);
   let model: Model;
@@ -187,9 +189,9 @@ function regenerate(refit: boolean, okMessage = '') {
   state.model = model;
   state.tiles = tiles;
   state.stale = undefined;
-  // The content did not fit at the chosen robustness: show the level that was used.
-  state.ecl = model.qr.errorCorrection;
-  $<HTMLSelectElement>('ecl').value = state.ecl;
+  // Show the level that was used, but keep the user's choice in state.ecl: if the content did not
+  // fit at that level, shorter content gets it back.
+  $<HTMLSelectElement>('ecl').value = model.qr.errorCorrection;
   const { meshes, params, qr } = model;
   const notes = [...model.notes];
   if (Math.abs(meshes.footprint - state.width) > 0.05) {
@@ -242,7 +244,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 async function runFix(keepTowers: boolean, clicked: HTMLElement | null) {
   const start = state.model;
   const v = viewer;
-  if (state.fix.running || !start || !v) return;
+  if (state.fix.running || state.stale || !start || !v) return;
   const run = (fixRun = new AbortController());
   const startParams = state.params;
   const label = clicked?.closest('#scan') ? clicked : $('scan').querySelector<HTMLButtonElement>('[data-fix]');
@@ -255,7 +257,7 @@ async function runFix(keepTowers: boolean, clicked: HTMLElement | null) {
       params: startParams,
       width: state.width,
       keepTowers,
-      acceptWarn: !state.stale && state.verdict?.kind === 'fail',
+      acceptWarn: state.verdict?.kind === 'fail',
       evaluate: (m) => checkScan(v, m)?.kind ?? 'fail',
       signal: run.signal,
       pause: nextFrame,
@@ -339,6 +341,9 @@ async function handleImage(blob: Blob) {
   try {
     const res = await decodeQrFromBlob(blob);
     if (run.signal.aborted) return; // superseded by a newer upload
+    if (needsExtraWifiLogin(res.text)) {
+      throw new Error("This Wi-Fi code needs more than a password (for example a user name), which CoD3s can't rebuild yet. Nothing was changed.");
+    }
     const wifi = parseWifi(res.text);
     if (wifi) {
       $<HTMLInputElement>('wifi-ssid').value = wifi.ssid;
@@ -520,17 +525,16 @@ document.addEventListener('paste', (e) => {
   }
 });
 
-for (const [id, key, label] of [
-  ['width', 'width', 'Model width'],
-  ['max-print', 'maxPrint', 'Printer bed size'],
+// Text fields, not type="number": those silently drop a decimal comma in many browsers (99,5 → 995).
+for (const [id, key, label, min, max] of [
+  ['width', 'width', 'Model width', 10, 3000],
+  ['max-print', 'maxPrint', 'Printer bed size', 20, 1000],
 ] as const) {
   const el = $<HTMLInputElement>(id);
   el.value = String(state[key]);
   el.addEventListener('input', () => {
-    const v = Number(el.value);
-    const min = Number(el.min);
-    const max = Number(el.max);
-    if (!el.value) {
+    const v = parseDecimal(el.value);
+    if (!el.value.trim()) {
       // Probably still typing: flag it only after a pause, but never keep building with the old value.
       state.sizeErrors.set(key, new InputError(`Enter the ${label.toLowerCase()} (${min}–${max} mm).`, key));
       edited(1500);
@@ -546,6 +550,15 @@ for (const [id, key, label] of [
     state[key] = v;
     syncPresets();
     edited(300);
+  });
+  // Up / Down step by 1 mm, as in a number field.
+  el.addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+    const v = parseDecimal(el.value);
+    if (!step || Number.isNaN(v)) return;
+    e.preventDefault();
+    el.value = String(+Math.min(max, Math.max(min, v + step)).toFixed(2));
+    el.dispatchEvent(new Event('input'));
   });
 }
 const presets = [...document.querySelectorAll<HTMLButtonElement>('[data-width]')];

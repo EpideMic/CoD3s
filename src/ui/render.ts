@@ -43,6 +43,8 @@ export function renderStale(s: AppState) {
   el.dataset.state = 'stale';
   el.dataset.note = STALE_NOTE[s.stale];
   for (const id of DOWNLOAD_IDS) $<HTMLButtonElement>(id).disabled = true;
+  // Fix it would work on the outdated model; the next renderScan brings the buttons back.
+  for (const btn of el.querySelectorAll<HTMLButtonElement>('[data-fix], [data-fix-layouts]')) btn.disabled = true;
   const note = $('dl-note');
   note.hidden = false;
   note.textContent = STALE_DOWNLOAD_NOTE[s.stale];

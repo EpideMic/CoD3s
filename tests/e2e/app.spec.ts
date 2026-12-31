@@ -618,3 +618,65 @@ test('no Content-Security-Policy violations on load, upload, phone test and down
   expect(await page.evaluate(() => (window as unknown as { cspViolations?: string[] }).cspViolations ?? [])).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+const wifiPng = (payload: string) => QRCode.toBuffer(payload, { width: 400, margin: 4 });
+
+test('an uploaded Wi-Fi code keeps its password when the security type is WPA3', async ({ page }) => {
+  await page.setInputFiles('#file', { name: 'wifi.png', mimeType: 'image/png', buffer: await wifiPng('WIFI:T:WPA3;S:Home;P:secret123;;') });
+  await expect(page.locator('#scan-text')).toHaveText('Wi-Fi “Home” (WPA)');
+  await expect(page.locator('#wifi-sec')).toHaveValue('WPA');
+  await expect(page.locator('#wifi-pass')).toHaveValue('secret123');
+});
+
+test('a company Wi-Fi code is refused instead of losing its user name', async ({ page }) => {
+  const png = await wifiPng('WIFI:T:WPA2-EAP;S:Corp;E:PEAP;I:alex;P:secret123;;');
+  await page.setInputFiles('#file', { name: 'wifi.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#message')).toContainText('needs more than a password');
+  await expect(page.locator('#message')).toHaveAttribute('data-kind', 'error');
+  await expect(page.locator('#text')).toHaveValue('https://epidemic.github.io/CoD3s/');
+  await expect(page.locator('#scan-text')).toHaveText('https://epidemic.github.io/CoD3s/');
+});
+
+test('Fix it is locked while the model is outdated', async ({ page }) => {
+  await warnState(page);
+  // Change the content and click in the same task, before the rebuild.
+  await page.evaluate(() => {
+    const text = document.querySelector<HTMLTextAreaElement>('#text')!;
+    text.value = '';
+    text.dispatchEvent(new Event('input'));
+    document.querySelector<HTMLButtonElement>('[data-fix]')!.click();
+  });
+  await expect(page.locator('#message')).toHaveText('Enter some content or upload a QR image.');
+  await expect(page.locator('[data-fix]')).toBeDisabled();
+  await expect(page.locator('[data-fix-layouts]')).toBeDisabled();
+  await expect(page.locator('#result')).toHaveAttribute('data-state', 'stale');
+  await expect(page.locator('#p-maxHeight')).toHaveValue('40');
+  await expect(page.locator('#seed')).toHaveValue('w9ajsn');
+  // Valid content brings it back.
+  await page.fill('#text', 'https://example.com');
+  await expect(page.locator('#scan')).toHaveAttribute('data-state', 'warn');
+  await expect(page.locator('[data-fix]')).toBeEnabled();
+});
+
+test('the chosen robustness returns once the content fits again', async ({ page }) => {
+  await page.fill('#text', 'y'.repeat(2500));
+  await expect(page.locator('#message')).toContainText('Robustness lowered to Low');
+  await page.fill('#text', 'https://example.com');
+  await expect(page.locator('#scan-text')).toHaveText('https://example.com');
+  await expect(page.locator('#ecl')).toHaveValue('Q');
+  await expect(page.locator('#stats')).toContainText('High robustness');
+});
+
+test('the width accepts a decimal comma and steps with the arrow keys', async ({ page }) => {
+  const width = page.locator('#width');
+  await width.selectText();
+  await width.pressSequentially('99,5');
+  await expect(page.locator('#stats-key')).toContainText('99.5 × 99.5 mm');
+  await expect(width).toHaveValue('99,5');
+  await width.press('ArrowUp');
+  await expect(width).toHaveValue('100.5');
+  await expect(page.locator('#stats-key')).toContainText('100.5 × 100.5 mm');
+  await width.fill('wide');
+  await expect(page.locator('#message')).toHaveText('Model width must be between 10 and 3000 mm.');
+  await expect(width).toHaveAttribute('aria-invalid', 'true');
+});
