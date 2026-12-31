@@ -836,3 +836,10 @@ test.describe('very narrow phone', () => {
     expect(box!.height).toBeLessThan(26);
   });
 });
+
+test('the footer says who may use the app and that models are not for sale', async ({ page }) => {
+  const footer = page.locator('.panel-footer');
+  await expect(footer).toContainText('also for your own business');
+  await expect(footer).toContainText("don't sell the models or prints");
+  await expect(footer.getByRole('link', { name: 'License and terms' })).toHaveAttribute('href', /CoD3s#license$/);
+});

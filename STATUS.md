@@ -13,7 +13,7 @@ An honest snapshot of where CoD3s stands: what has been verified, how the app re
   the ZIP writer, the 3MF package, the city styles, windows and doors (closed meshes, no
   overhang flatter than 45°, unchanged top view, identical openings in tiles), the Fix it
   search (with a stubbed scan check) and which field each input error points to.
-- **Browser tests (Playwright): 53/53** in Chromium against the production build, covering
+- **Browser tests (Playwright): 54/54** in Chromium against the production build, covering
   uploads, downloads, tiling, Fix it, the phone test, accessibility checks and all three
   Experimental toggles.
 - **CI:** the GitHub workflow builds and runs the unit and browser tests on every push and

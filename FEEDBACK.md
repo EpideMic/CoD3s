@@ -1,7 +1,7 @@
 # CoD3s · QR Skylines · Product feedback
 
 Review of 28 December 2026, version at commit `5f73c07`. A prioritised list of fixes, changes
-and possible features. **All bugs (B1–B11) were fixed and C1 was added by 31 December
+and possible features. **All bugs (B1–B11) were fixed and C1 and C2 were done by 31 December
 2026**; nothing else is decided or implemented yet. Line numbers refer to the reviewed commit.
 
 ## How to read this
@@ -37,8 +37,8 @@ The weak spots are around that core:
 
 | When | What |
 |------|------|
-| **Done** | Bugs B1–B11, C1 (content checks) |
-| **Now** | C2 (usage rights), C3 (clear example and promise) |
+| **Done** | Bugs B1–B11, C1 (content checks), C2 (usage rights) |
+| **Now** | C3 (clear example and promise) |
 | **Next** | F1 (print package), F2 (remember settings, with printer presets), C4 (heights that fit the size), C5 (file names) |
 | **Later** | F3 (label), F4 (design link), F5 (save picture), then whatever real feedback asks for |
 
@@ -69,7 +69,7 @@ opening it and leaving the app. Tested with a simulated drop, not a real drag.
 | ID | Change | Why | Asked for by | Value | Effort |
 |----|--------|-----|--------------|-------|--------|
 | **C1** ✅ done | **Check the content, not just the scan.** Warn, without blocking, about WPA passwords outside 8–63 characters, network names over 32 bytes, links without `https://` or with typos (`htps://`), and stray spaces. Add *Open this link to check*. | Today `abc` as a WPA password and `htps://…` both get a green verdict. The mistake shows only after printing. | Maker, Café, QA, PO | H | S |
-| **C2** | **Say who may use the app and the models.** Put the README's "the models are yours, to print, give away or sell" into the app, and state whether a business may use the hosted app. **This is the owner's decision.** | The app says only "Free for non-commercial use". A café making its own sign can't tell if it is allowed. | Café, Seller, Market | H | S |
+| **C2** ✅ done | **Say who may use the app and the models.** Put the README's "the models are yours, to print, give away or sell" into the app, and state whether a business may use the hosted app. **Decided:** businesses may use the app for their own models; models and prints may not be sold. | The app says only "Free for non-commercial use". A café making its own sign can't tell if it is allowed. | Café, Seller, Market | H | S |
 | **C3** | **Make the first view clearer.** Label the prefilled link as an example, and say "It scans. It's free. Nothing leaves your device." Add a link-preview image and tags. | A first-time user can download a city that links to CoD3s itself. The privacy promise is hardly visible. | PO, Café, Market | H | S |
 | **C4** | **Let heights suit the size.** Scale or suggest heights with the size presets, and offer to restore the height after *Fix it*. | At 400 mm the city is only 10.88 mm tall and looks flat. The other way round, 60 mm towers stay on a 100 mm coaster. A height lowered by *Fix it* also carries over to the next piece. | Maker, Seller | H | S–M |
 | **C5** | **Unique file names.** Add the width, keep the end of long links, and offer an optional piece name. | `…/guests/table-1` and `…/table-2` download under the same name. | Seller, Maker | H | S |
@@ -105,7 +105,8 @@ opening it and leaving the app. Tested with a simulated drop, not a real drag.
   logos, and [PrintPal](https://printpal.io/tools/qr-code-generator) offers labels, a keyring
   hole and a stand. CoD3s should compete on looks and reliability, not on the number of options.
 - **Best audience (opinion):** hobby printers making Wi-Fi signs, coasters and gifts. They own a
-  printer and fit the licence. Businesses spend more but fit the licence worst.
+  printer and fit the licence. Businesses may use the app for their own signs,
+  but selling prints is not allowed, so gift sellers are not an audience.
 - **Best channel:** Printables Apps, which
   [launched in December 2026](https://3dprinting.com/news/printables-apps-launches-as-a-new-home-for-browser-based-3d-printing-tools/).
   It ranks apps by likes and opens. The app already has the ownership tag; the listing itself
